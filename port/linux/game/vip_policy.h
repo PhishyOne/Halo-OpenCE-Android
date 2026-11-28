@@ -21,7 +21,7 @@ static int vip_round_outcome(int living, int arrived, int defenders, int elapsed
 static int vip_state_valid(const struct distributed_vip_state *s, int game,
                            int minimum_revision, int maximum_players)
 {
-    int completed, first_team, other_team, clinched;
+    int first_team, opportunities[2], clinched;
     if (s->game_number!=game || s->revision<minimum_revision || s->revision<0 ||
         s->phase<VIP_WAITING || s->phase>VIP_FINISHED ||
         s->round_index<0 || s->round_index>=VIP_ROUNDS || s->escort_team<0 || s->escort_team>1 ||
@@ -29,13 +29,14 @@ static int vip_state_valid(const struct distributed_vip_state *s, int game,
         s->phase_tick<0 || s->phase_tick>2592000 ||
         s->score[0]<0 || s->score[0]>VIP_WINS || s->score[1]<0 || s->score[1]>VIP_WINS ||
         s->reason<VIP_NONE || s->reason>VIP_ABORTED) return 0;
-    completed=s->round_index;
-    if (s->phase==VIP_INTERMISSION || (s->phase==VIP_FINISHED && s->reason!=VIP_ABORTED))
-        completed++;
     first_team=game&1;
-    other_team=1-first_team;
-    /* Only an escort turn can produce a point. Failed attempts consume a turn. */
-    if (s->score[first_team]>(completed+1)/2 || s->score[other_team]>completed/2) return 0;
+    opportunities[first_team]=(s->round_index+1)/2;
+    opportunities[1-first_team]=s->round_index/2;
+    /* Prior outcomes are unknown here. The current resolved attempt can
+     * increase its team's score only when the host reports an extraction. */
+    if ((s->phase==VIP_INTERMISSION || s->phase==VIP_FINISHED) && s->reason==VIP_EXTRACTED)
+        opportunities[s->escort_team]++;
+    if (s->score[0]>opportunities[0] || s->score[1]>opportunities[1]) return 0;
     clinched=s->score[0]==VIP_WINS || s->score[1]==VIP_WINS;
     if (clinched && s->phase!=VIP_FINISHED) return 0;
     if (s->phase==VIP_ACTIVE)

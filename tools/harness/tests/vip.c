@@ -267,6 +267,8 @@ int main(void) {
     CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==0&&state.score[1]==0);
     setup(0);start_first();advance(91+VIP_ROUND_TICKS);
     CHECK(state.phase==VIP_INTERMISSION&&state.reason==VIP_TIMEOUT&&state.score[0]==0&&state.score[1]==0);
+    bad=state;bad.score[0]=1;CHECK(!vip_state_valid(&bad,0,0,128));
+    bad=state;bad.score[1]=1;CHECK(!vip_state_valid(&bad,0,0,128));
     setup(0);start_first();players[1].quit_out_of_game=players[3].quit_out_of_game=1;advance(100);
     CHECK(state.reason==VIP_DEFENDERS_LEFT&&state.score[0]==0&&state.score[1]==0);
     setup(0);map_bad=1;advance(1);
