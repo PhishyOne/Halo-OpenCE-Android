@@ -232,10 +232,18 @@ int main(void) {
     CHECK(state.phase==VIP_ACTIVE&&state.vip_slot==1);
     CHECK(units[0].unit.weapon_object_indices[0]!=NONE&&units[1].unit.weapon_object_indices[0]==NONE);
     engine.player_killed_player(player_ids[0],0,player_ids[1],0);
-    CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==2&&!game_over);
+    CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==1&&state.score[1]==0&&!game_over);
     advance(470);new_lives();advance(471);advance(561);
     CHECK(state.phase==VIP_ACTIVE&&state.escort_team==0);
     units[state.vip_slot].object.position=flags[1].position;advance(562);
+    CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==2&&state.score[1]==0&&!game_over);
+    advance(652);new_lives();advance(653);advance(743);
+    CHECK(state.phase==VIP_ACTIVE&&state.escort_team==1);
+    engine.player_killed_player(player_ids[0],0,player_ids[1],0);
+    CHECK(state.score[0]==2&&state.score[1]==0);
+    advance(833);new_lives();advance(834);advance(924);
+    CHECK(state.phase==VIP_ACTIVE&&state.escort_team==0);
+    units[state.vip_slot].object.position=flags[1].position;advance(925);
     CHECK(state.phase==VIP_FINISHED&&state.score[0]==3&&state.score[1]==0&&game_over==1);
     CHECK(engine.did_player_win(player_ids[0])==TRUE&&engine.did_player_win(player_ids[1])==FALSE);
     CHECK(engine.get_player_score(player_ids[0],_get_score_team)==3);
@@ -254,13 +262,13 @@ int main(void) {
     CHECK(!vip_read_network_state((byte*)&later,43,FALSE));
     /* Departure, even after replacement of the seat, loses this round. */
     setup(0);start_first();players[0].quit_out_of_game=1;advance(100);
-    CHECK(state.phase==VIP_INTERMISSION&&state.score[1]==1);
+    CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==0&&state.score[1]==0);
     setup(0);start_first();unit_ids[0]+=100;arm(0);advance(100);
-    CHECK(state.phase==VIP_INTERMISSION&&state.score[1]==1);
+    CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==0&&state.score[1]==0);
     setup(0);start_first();advance(91+VIP_ROUND_TICKS);
-    CHECK(state.phase==VIP_INTERMISSION&&state.reason==VIP_TIMEOUT&&state.score[1]==1);
+    CHECK(state.phase==VIP_INTERMISSION&&state.reason==VIP_TIMEOUT&&state.score[0]==0&&state.score[1]==0);
     setup(0);start_first();players[1].quit_out_of_game=players[3].quit_out_of_game=1;advance(100);
-    CHECK(state.reason==VIP_DEFENDERS_LEFT&&state.score[0]==1);
+    CHECK(state.reason==VIP_DEFENDERS_LEFT&&state.score[0]==0&&state.score[1]==0);
     setup(0);map_bad=1;advance(1);
     CHECK(state.phase==VIP_FINISHED&&state.reason==VIP_ABORTED&&game_over==1);
     CHECK(engine.did_player_win(player_ids[0])==NONE);
@@ -273,23 +281,32 @@ int main(void) {
     CHECK(vip_round_outcome(0,1,1,VIP_ROUND_TICKS)==VIP_LOST);
     CHECK(vip_round_outcome(1,1,1,VIP_ROUND_TICKS)==VIP_EXTRACTED);
     CHECK(vip_round_outcome(1,0,1,1)==VIP_NONE);
-    /* Every possible five-round winner sequence, including blue sweeps. */
-    for(int mask=0;mask<32;mask++){
+    /* Every five-attempt outcome, both starting sides, including scoreless ties.
+     * Exercise real serialization after zero-point rounds on every transition. */
+    for(int game=0;game<2;game++)for(int outcomes=0;outcomes<1024;outcomes++){
         struct distributed_vip_state series={0};
-        series.vip_slot=-1;
+        int expected[2]={0,0}, encoded=outcomes;
+        series.game_number=game;series.escort_team=game;series.vip_slot=-1;
         for(int round=0;round<VIP_ROUNDS;round++){
-            int winner=(mask>>round)&1;
-            CHECK(series.round_index==round&&series.escort_team==(round&1));
+            int reason=VIP_EXTRACTED+(encoded&3);encoded>>=2;
+            CHECK(series.round_index==round&&series.escort_team==((game+round)&1));
+            CHECK(vip_state_valid(&series,game,0,128));
             CHECK(vip_start_round(&series,round,0,1));
-            CHECK(vip_end_round(&series,round,winner==series.escort_team?VIP_EXTRACTED:VIP_LOST));
-            CHECK(vip_state_valid(&series,0,0,128));
-            if(series.score[winner]==3){
+            if(reason==VIP_EXTRACTED)expected[series.escort_team]++;
+            CHECK(vip_end_round(&series,round,reason));
+            CHECK(series.score[0]==expected[0]&&series.score[1]==expected[1]);
+            CHECK(vip_state_valid(&series,game,0,128));
+            CHECK(!vip_end_round(&series,round,reason)); /* duplicate callbacks cannot score */
+            if(round==VIP_ROUNDS-1){
                 CHECK(series.phase==VIP_FINISHED&&!vip_next_round(&series,round));
                 break;
             }
-            CHECK(vip_next_round(&series,round)&&vip_state_valid(&series,0,0,128));
+            CHECK(vip_next_round(&series,round)&&vip_state_valid(&series,game,0,128));
         }
         CHECK(series.phase==VIP_FINISHED);
+        state=series;
+        CHECK(engine.did_player_win(player_ids[0])==
+            (expected[0]==expected[1]?NONE:expected[0]>expected[1]));
     }
     printf("PASS VIP native engine: %d checks\n",checks);
     return 0;

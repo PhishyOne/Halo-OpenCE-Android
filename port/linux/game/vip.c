@@ -319,7 +319,7 @@ static wchar_t *team_text(long team,wchar_t *out)
 }
 static wchar_t *score_name(wchar_t *out)
 {
-    ustrncpy(out,L"ROUNDS",7);return out;
+    ustrncpy(out,L"ESCORTS",8);return out;
 }
 static long winner(long index)
 {

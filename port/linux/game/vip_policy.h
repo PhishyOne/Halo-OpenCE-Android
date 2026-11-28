@@ -21,7 +21,7 @@ static int vip_round_outcome(int living, int arrived, int defenders, int elapsed
 static int vip_state_valid(const struct distributed_vip_state *s, int game,
                            int minimum_revision, int maximum_players)
 {
-    int total, clinched;
+    int completed, first_team, other_team, clinched;
     if (s->game_number!=game || s->revision<minimum_revision || s->revision<0 ||
         s->phase<VIP_WAITING || s->phase>VIP_FINISHED ||
         s->round_index<0 || s->round_index>=VIP_ROUNDS || s->escort_team<0 || s->escort_team>1 ||
@@ -29,18 +29,26 @@ static int vip_state_valid(const struct distributed_vip_state *s, int game,
         s->phase_tick<0 || s->phase_tick>2592000 ||
         s->score[0]<0 || s->score[0]>VIP_WINS || s->score[1]<0 || s->score[1]>VIP_WINS ||
         s->reason<VIP_NONE || s->reason>VIP_ABORTED) return 0;
-    total=s->score[0]+s->score[1];
+    completed=s->round_index;
+    if (s->phase==VIP_INTERMISSION || (s->phase==VIP_FINISHED && s->reason!=VIP_ABORTED))
+        completed++;
+    first_team=game&1;
+    other_team=1-first_team;
+    /* Only an escort turn can produce a point. Failed attempts consume a turn. */
+    if (s->score[first_team]>(completed+1)/2 || s->score[other_team]>completed/2) return 0;
     clinched=s->score[0]==VIP_WINS || s->score[1]==VIP_WINS;
     if (clinched && s->phase!=VIP_FINISHED) return 0;
     if (s->phase==VIP_ACTIVE)
         return s->vip_slot>=0 && s->vip_slot<maximum_players && s->vip_identity!=0 &&
-            s->reason==VIP_NONE && total==s->round_index;
+            s->reason==VIP_NONE;
     if (s->vip_slot!=-1 || s->vip_identity!=0) return 0;
-    if (s->phase==VIP_WAITING) return s->reason==VIP_NONE && total==s->round_index;
+    if (s->phase==VIP_WAITING) return s->reason==VIP_NONE;
+    if (s->reason==VIP_EXTRACTED && s->score[s->escort_team]==0) return 0;
     if (s->phase==VIP_INTERMISSION)
-        return total==s->round_index+1 && s->reason>=VIP_EXTRACTED && s->reason<=VIP_DEFENDERS_LEFT;
-    return s->reason==VIP_ABORTED ? !clinched && total==s->round_index :
-        clinched && total==s->round_index+1 && s->reason>=VIP_EXTRACTED && s->reason<=VIP_DEFENDERS_LEFT;
+        return s->round_index<VIP_ROUNDS-1 && s->reason>=VIP_EXTRACTED && s->reason<=VIP_DEFENDERS_LEFT;
+    return s->reason==VIP_ABORTED ? !clinched :
+        (clinched || s->round_index==VIP_ROUNDS-1) &&
+        s->reason>=VIP_EXTRACTED && s->reason<=VIP_DEFENDERS_LEFT;
 }
 
 static int vip_start_round(struct distributed_vip_state *s, int tick, int slot, uint32_t identity)
@@ -53,11 +61,10 @@ static int vip_start_round(struct distributed_vip_state *s, int tick, int slot, 
 
 static int vip_end_round(struct distributed_vip_state *s,int tick,int reason)
 {
-    int winning;
     if(s->phase!=VIP_ACTIVE || reason<VIP_EXTRACTED || reason>VIP_DEFENDERS_LEFT) return 0;
-    winning=(reason==VIP_EXTRACTED||reason==VIP_DEFENDERS_LEFT)?s->escort_team:1-s->escort_team;
-    s->score[winning]++;
-    s->phase=s->score[winning]==VIP_WINS?VIP_FINISHED:VIP_INTERMISSION;
+    if(reason==VIP_EXTRACTED) s->score[s->escort_team]++;
+    s->phase=s->round_index==VIP_ROUNDS-1 || s->score[s->escort_team]==VIP_WINS ?
+        VIP_FINISHED : VIP_INTERMISSION;
     s->reason=reason; s->phase_tick=tick; s->vip_slot=-1; s->vip_identity=0; s->revision++;
     return 1;
 }
