@@ -12,4 +12,7 @@ void battle_royale_client_rider(long player_index, long biped_index, int state);
 struct player_action;
 void battle_royale_cabin_controls(long player, struct player_action *action);
 
+struct observer_command;
+boolean battle_royale_insertion_camera(short local_player_index, struct observer_command *command);
+
 #endif

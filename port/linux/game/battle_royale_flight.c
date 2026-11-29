@@ -1,5 +1,7 @@
 /* The host chooses Echo 419's crossing, moves the craft and releases each original biped. */
 #include "cseries.h"
+#include "camera/observer.h"
+#include "structures/structures.h"
 #include "game/game.h"
 #include "game/players.h"
 #include "math/real_math.h"
@@ -489,4 +491,49 @@ void battle_royale_flight_tick(void)
 	if (!active && flight.tick >= BR_ROUTE_TICKS)
 		flight.enabled = FALSE;
 	++flight.tick;
+}
+
+/* This changes only the local view. Jump and the deterministic unit camera
+   keep their normal input/authority paths. It covers real seats and overflow. */
+boolean battle_royale_insertion_camera(short local, struct observer_command *command)
+{
+ static boolean active[MAXIMUM_LOCAL_PLAYERS];
+ static real yaw[MAXIMUM_LOCAL_PLAYERS],pitch[MAXIMUM_LOCAL_PLAYERS];
+ extern real_euler_angles2d player_control_port_debug_facing[];
+ long player,unit_index;int i;
+ struct unit_datum *unit;struct object_datum *parent;
+ struct structure_bsp *bsp;
+ real_point3d anchor;
+ real_vector3d heading,side;
+ real_euler_angles2d angle;
+ if(local<0 || local>=MAXIMUM_LOCAL_PLAYERS) return FALSE;
+ player=local_player_get_player_index(local);
+ if(player==NONE || battle_royale_rider_state(player)!=ABOARD ||
+    (unit_index=player_get(player)->unit_index)==NONE ||
+    !(unit=unit_try_and_get(unit_index)) || TEST_FLAG(unit->object.damage_flags,_object_dead_bit)) {
+  active[local]=FALSE;return FALSE;
+ }
+ parent=unit->object.parent_object_index==NONE?NULL:object_try_and_get(unit->object.parent_object_index);
+ anchor=parent?parent->object.position:unit->object.position;
+ if(!battle_royale_camera_heading(&heading)) heading=unit->object.forward;
+ if(!active[local]) {yaw[local]=(real)atan2(heading.j,heading.i);pitch[local]=-.60f;active[local]=TRUE;}
+ yaw[local]+=player_control_port_debug_facing[local].yaw;
+ pitch[local]=PIN(pitch[local]+player_control_port_debug_facing[local].pitch,-1.20f,-.35f);
+ angle.yaw=yaw[local];angle.pitch=0;
+ vector3d_from_euler_angles2d(&heading,&angle);
+ side.i=-heading.j;side.j=heading.i;side.k=0;
+ csmemset(command,0,sizeof(*command));
+ command->focus_position=anchor;
+ command->focus_position.x+=-35.f*heading.i+18.f*side.i;
+ command->focus_position.y+=-35.f*heading.j+18.f*side.j;
+ command->focus_position.z+=10.f;
+ bsp=global_structure_bsp_get();
+ if(bsp) for(i=0;i<3;i++) command->focus_position.n[i]=PIN(command->focus_position.n[i],bsp->world_bounds.n[2*i]+2.f,bsp->world_bounds.n[2*i+1]-2.f);
+ angle.pitch=pitch[local];
+ vector3d_from_euler_angles2d(&command->forward,&angle);
+ observer_up_from_forward(&command->forward,&command->up);
+ command->field_of_view=DEGREES_TO_RADIANS(85.f);
+ command->flags=FLAG(_observer_command_valid_bit)|FLAG(_observer_command_force_time_bit)|FLAG(_observer_command_ignore_obstructions_bit);
+ for(i=0;i<NUMBER_OF_OBSERVER_COMMAND_PARAMETERS;i++) command->parameter_flags[i]=FLAG(_observer_time_valid_bit)|FLAG(_observer_time_force_bit);
+ return TRUE;
 }

@@ -14,4 +14,7 @@ boolean battle_royale_island_bot_goal(const union real_point3d *position, union 
 boolean battle_royale_island_can_loot(const union real_point3d *position);
 void battle_royale_island_send(void);
 void battle_royale_island_receive(const struct distributed_royale_state *state);
+union real_vector3d;
+boolean battle_royale_camera_heading(union real_vector3d *heading);
+
 #endif

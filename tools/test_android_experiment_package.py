@@ -24,7 +24,7 @@ class AndroidExperimentPackageTest(unittest.TestCase):
 
     def test_ci_opt_in_only_for_scoped_build(self):
         workflow=(ROOT/".github/workflows/build.yml").read_text()
-        self.assertIn("HALO_ANDROID_EXPERIMENT_PACKAGE: "+chr(36)+"{{ (inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94')) && 'true' || 'false' }}",workflow)
+        self.assertIn("HALO_ANDROID_EXPERIMENT_PACKAGE: "+chr(36)+"{{ (inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')) && 'true' || 'false' }}",workflow)
         self.assertIn('HALO_ANDROID_VERSION_CODE:',workflow)
         self.assertIn('if: '+chr(36)+'{{ !inputs.android_only }}',workflow)
 

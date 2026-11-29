@@ -292,3 +292,12 @@ void battle_royale_island_draw_edge(const real_point3d *eye)
 	}
 	rasterizer_debug_immediate_end();
 }
+
+/* Local rendering reads the same flight route on hosts and joined clients. */
+boolean battle_royale_camera_heading(real_vector3d *heading)
+{
+ if (!island.active) return FALSE;
+ heading->i=island.route.end.x-island.route.start.x;
+ heading->j=island.route.end.y-island.route.start.y;heading->k=0;
+ return normalize3d(heading)>0;
+}

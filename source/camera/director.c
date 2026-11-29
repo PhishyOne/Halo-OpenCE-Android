@@ -127,6 +127,7 @@ symbols in this file:
 #include "first_person_camera.h"
 #include "flying_camera.h"
 #include "following_camera.h"
+#include "battle_royale_flight.h" /* port: island insertion view */
 #include "passenger_camera.h" /* port: port/linux/game/passenger_camera.c */
 #include "observer.h"
 #include "orbiting_camera.h"
@@ -1143,6 +1144,9 @@ void director_update(
 					FALSE);
 			}
 
+			/* port: a ground-facing view outside Echo 419 while aboard. */
+			if (!*director_camera_scripted && battle_royale_insertion_camera(local_player_index, &director->command))
+				director->camera_change_pause = 0.f;
 			observer_set_camera(local_player_index, &director->command);
 		}
 	}
