@@ -5922,7 +5922,12 @@ void game_engine_end_game(
 	{
 		game_engine_globals.postgame_state = game_engine_mode_postgame_delay;
 		game_engine_globals.postgame_timer = 7.0f;
-		game_engine_play_multiplayer_sound(_multiplayer_sound_game_over);
+#ifdef HALO_ANDROID
+        /* port: Bomb Run presents its host-owned winning role, without
+         * a stock Game Over voice overlapping the Counter-Strike clip. */
+        if (!bomb_enabled())
+#endif
+            game_engine_play_multiplayer_sound(_multiplayer_sound_game_over);
 		ui_widgets_close_all();
 	}
 

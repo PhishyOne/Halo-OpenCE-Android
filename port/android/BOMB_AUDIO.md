@@ -19,3 +19,6 @@ state once per round; round starts cycle the three start clips. A defuse
 plays its own clip, then the defenders-win clip after 1.9 seconds, with
 backgrounding and subsequent events cancelling stale queued audio; attackers/defenders are roles that alternate, not
 fixed red/blue teams. Aborted matches play no victory announcement.
+
+Android Bomb Run suppresses the stock end-game announcement to prevent
+voice overlap. Other modes and non-Android builds keep their stock sound.

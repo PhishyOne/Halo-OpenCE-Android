@@ -71,6 +71,42 @@ class CalloutTest {
             run=subprocess.run(['java','-cp',str(work),'CalloutTest'],capture_output=True,text=True)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)
             print(run.stdout.strip())
+    def test_final_round_does_not_overlap_stock_game_over(self):
+        end=function((ROOT/'source/game/game_engine.c').read_text(),'game_engine_end_game')
+        fixture="""
+#include <assert.h>
+#define game_engine_mode_active 0
+#define game_engine_mode_postgame_delay 1
+#define _multiplayer_sound_game_over 1
+static struct {int postgame_state;float postgame_timer;} game_engine_globals;
+static int bomb,voices,closed;
+static int bomb_enabled(void){return bomb;}
+static void game_engine_play_multiplayer_sound(int s){assert(s==1);voices++;}
+static void ui_widgets_close_all(void){closed++;}
+END
+int main(void){
+ game_engine_end_game();assert(voices==1&&closed==1&&game_engine_globals.postgame_timer==7);
+ game_engine_end_game();assert(voices==1&&closed==1);
+ game_engine_globals.postgame_state=game_engine_mode_active;bomb=1;
+ game_engine_end_game();assert(closed==2);
+#ifdef HALO_ANDROID
+ assert(voices==1);
+#else
+ assert(voices==2);
+#endif
+ return 0;
+}
+""".replace('END',end)
+        with tempfile.TemporaryDirectory() as folder:
+            work=Path(folder);(work/'test.c').write_text(fixture)
+            for android in (False,True):
+                cmd=[os.environ.get('CC','cc'),'-std=gnu89','-Wall','-Werror','-Wno-unused-function']
+                if android:cmd.append('-DHALO_ANDROID=1')
+                built=subprocess.run(cmd+[str(work/'test.c'),'-o',str(work/'test')],capture_output=True,text=True)
+                self.assertEqual(built.returncode,0,built.stderr)
+                run=subprocess.run([str(work/'test')],capture_output=True,text=True)
+                self.assertEqual(run.returncode,0,run.stderr)
+
     def test_wavs_and_native_bridge(self):
         samples={
             'halo_bomb_planted.wav':'38fc654133a334b8690265490f16b3035bf320c5ef3a75bf5761a896e61a6e34',
