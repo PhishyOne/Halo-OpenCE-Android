@@ -1344,3 +1344,15 @@ walkable routes from both bases. Missing safe sites abort with a log entry.
 VIP selects uniformly from all eligible living teammates, humans and bots,
 once at the host's round start, using the local random seed. The chosen
 identity is replicated in the existing VIP state. All peers need version 62.
+
+## CE hitscan projectile safety (version 63)
+
+Version 63 bounds extreme Custom Edition projectile initial/final velocities
+to 4096 world units per tick during in-memory cache conversion. H2 Warlock
+BR, SMG and carbine tags use about 3.33e29/3.33e26; float squared magnitude
+and deceleration overflow before collision and damage. The bound retains
+effectively instant flight while keeping those calculations finite. All
+peers need version 63 so prediction and host hit validation use the same
+converted definitions. No map files or damage values are rewritten.
+Bomb Run audio derives once per round from existing planted/result states;
+it adds no network fields and does not let clients decide a winner.

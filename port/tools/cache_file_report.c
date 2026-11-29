@@ -282,6 +282,7 @@ static int report_custom_edition_cache(
 			printf("node_links_cut: %" PRId32 "\n", conversion.node_links_cut);
 			printf("sounds_undecodable: %" PRId32 "\n", conversion.sounds_undecodable);
 			printf("hud_placements_rescaled: %" PRId32 "\n", conversion.hud_placements_rescaled);
+			printf("projectile_velocities_limited: %" PRId32 "\n", conversion.projectile_velocities_limited);
 			printf("score_hint_converted: %" PRId32 "\n", conversion.score_hint_converted);
 			printf("widget_functions_cleared: %" PRId32 "\n", conversion.widget_functions_cleared);
 			printf("pause_menu_trimmed: %" PRId32 "\n", conversion.pause_menu_trimmed);

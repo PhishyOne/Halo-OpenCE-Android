@@ -320,6 +320,8 @@ struct custom_edition_conversion_report
 	/* weapon functions of Halo PC's inputs this build has not, made the
 	nearest it has */
 	int32_t weapon_functions_converted;
+	/* CE hitscan recipes with velocities too large for float flight maths */
+	int32_t projectile_velocities_limited;
 	/* 1 when the multiplayer hint that a key shows the score was made to
 	name the Xbox button */
 	int32_t score_hint_converted;

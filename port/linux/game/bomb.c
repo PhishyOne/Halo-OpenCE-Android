@@ -26,6 +26,34 @@ static struct game_engine engine,base;
 static struct distributed_bomb_state state;
 static real_point3d anchors[2],map_sites[2][2];
 static int attack_site;
+static int announced_start=-1,announced_plant=-1,announced_result=-1;
+#ifdef HALO_ANDROID
+extern int host_android_announce_bomb(int event);
+#endif
+static void announce(int event)
+{
+#ifdef HALO_ANDROID
+    (void)host_android_announce_bomb(event);
+#else
+    (void)event;
+#endif
+}
+static void present(void)
+{
+    if(state.phase==BOMB_ACTIVE && announced_start!=state.round_index) {
+        announced_start=state.round_index;announce(3+state.round_index%3);
+    }
+    if(state.phase==BOMB_PLANTED && announced_plant!=state.round_index) {
+        announced_plant=state.round_index;announce(0);
+    }
+    if((state.phase==BOMB_INTERMISSION || state.phase==BOMB_FINISHED) &&
+       state.reason>=BOMB_EXPLODED && state.reason<=BOMB_TIMEOUT &&
+       announced_result!=state.round_index) {
+        announced_result=state.round_index;
+        announce(state.reason==BOMB_DEFUSED?6:
+            state.reason==BOMB_EXPLODED || state.reason==BOMB_DEFENDERS_DEAD?1:2);
+    }
+}
 static real_point3d site_point(int site)
 {
     real_point3d point;
@@ -256,6 +284,7 @@ static void goals(void)
 {
     real_point3d position,site;
     int i;
+    present();
     if((state.phase!=BOMB_ACTIVE&&state.phase!=BOMB_PLANTED)||!map_check()) {
         for(i=0;i<3;i++)game_engine_clear_goal_position((short)i);
         return;
@@ -506,6 +535,7 @@ static boolean init(void)
     state.game_number=network_game_get_game()?network_game_get_number_of_games_played():0;
     state.attack_team=state.game_number&1;state.carrier_slot=-1;state.actor_slot=-1;state.planted_site=-1;
     map_checked=map_valid=0;ready_since=last_update=NONE;
+    announced_start=announced_plant=announced_result=-1;
     csmemset(old_units,0xff,sizeof(old_units));csmemset(round_units,0xff,sizeof(round_units));
     csmemset(round_identity,0,sizeof(round_identity));csmemset(round_team,0xff,sizeof(round_team));
     csmemset(action_tick,0xff,sizeof(action_tick));csmemset(action_held,0,sizeof(action_held));

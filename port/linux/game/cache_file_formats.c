@@ -3007,6 +3007,37 @@ static void weapon_functions_convert(
 	return;
 }
 
+/* CE maps sometimes emulate hitscan with enormous projectile velocities.
+ * H2 Warlock's BR/SMG use about 3.33e29 initially and 3.33e26 finally:
+ * squaring either overflows the engine's float magnitude and deceleration.
+ * 4096 world units/tick crosses a 12.5 km map in one tick, while preserving
+ * collision precision and finite squared speeds. Ordinary bullets, rockets,
+ * grenade flight, ranges and damage definitions stay as authored.
+ * These offsets are the engine projectile_definition layout (0x24C bytes). */
+#define PROJECTILE_GROUP_TAG 'proj'
+#define PROJECTILE_BYTES 0x24C
+#define PROJECTILE_INITIAL_VELOCITY_OFFSET 0x1E4
+#define PROJECTILE_FINAL_VELOCITY_OFFSET 0x1E8
+#define PROJECTILE_MAXIMUM_VELOCITY 4096.0f
+
+static void projectile_velocities_convert(
+    uint8_t *projectile,
+    struct custom_edition_conversion_report *report)
+{
+    int index,changed=0;
+    for(index=0;index<2;index++)
+    {
+        uint8_t *field=projectile+PROJECTILE_INITIAL_VELOCITY_OFFSET+index*4;
+        float speed=read_f32(field);
+        if(speed>PROJECTILE_MAXIMUM_VELOCITY)
+        {
+            write_f32(field,PROJECTILE_MAXIMUM_VELOCITY);
+            changed=1;
+        }
+    }
+    report->projectile_velocities_limited+=changed;
+}
+
 /* Object overlays of the animation graph at `graph_offset` that name an
 animation the graph does not have are made to name none, which the game
 skips (objects.c, object_compute_node_matrices). Maps built with the editing
@@ -3816,6 +3847,11 @@ enum cache_file_status custom_edition_cache_convert(
 		{
 			weapon_functions_convert(tag_cache + offset, report);
 		}
+        if (group_tag == PROJECTILE_GROUP_TAG &&
+            tag_cache_offset(&state,read_u32(instance+TAG_INSTANCE_ADDRESS_OFFSET),PROJECTILE_BYTES,&offset))
+        {
+            projectile_velocities_convert(tag_cache+offset,report);
+        }
 		if (group_tag == ANIMATION_GRAPH_GROUP_TAG &&
 			tag_cache_offset(&state, read_u32(instance + TAG_INSTANCE_ADDRESS_OFFSET), ANIMATION_GRAPH_BYTES, &offset))
 		{

@@ -654,3 +654,22 @@ python tools/custom_edition_tag_footprints.py --blocks assets/custom_edition "<X
   shader type), `devc` and `tagc`, in all 14 levels; **only the Xbox has**:
   `mode` (models) and `sotr` (a transparent shader type), besides the groups
   Custom Edition keeps in resource maps.
+
+### Extreme hitscan velocities
+
+The in-memory converter bounds projectile initial/final speeds above 4096
+world units per tick (12.5 km per tick). These are custom-map hitscan
+recipes, not normal rocket or grenade speeds. H2 Warlock's 36-round BR,
+60-round SMG and 18-round carbine use approximately 3.33e29 initially and
+3.33e26 finally, overflowing the engine's float magnitude and deceleration.
+Both extreme speeds become 4096, avoiding that overflow without changing
+fire rates, projectile references, maximum ranges, damage tags or material
+multipliers. Ordinary speed values remain byte-for-byte unchanged. The
+source map remains unchanged and needs no reimport.
+
+Inspection source: H2CE Team, H2 Warlock, Halo Maps fid=1152. Source MAP
+62,706,185 bytes, SHA-256
+`d0a0ad79272b5382719e57787e89e0566f738753ea085643568d62b4ef4da366`.
+The actual full converter processed its tag cache and counts the repaired
+projectile definitions; the regression fixture embeds synthetic data only.
+A real handset collision/damage playtest is still needed.

@@ -127,8 +127,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/bomb-run-v90' && '90' || '' }}
-      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || github.ref_name == 'halo/bomb-run-v90') && 'true' || 'false' }}
+      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/bomb-run-v91' && '91' || '' }}
+      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || github.ref_name == 'halo/bomb-run-v91') && 'true' || 'false' }}
     steps:
       - name: Install the toolchain
         run: |
@@ -162,7 +162,7 @@ jobs:
       # tarball supplies the exact byte-identical pinned musl 1.2.5 source.
       # Verify SHA-256 before extraction; do not change the pinned version.
       - name: Restore pinned musl source from verified mirror
-        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v90' }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v91' }}
         run: |
           if [ ! -f build/android/third_party/musl-1.2.5/include/stdio.h ]; then
             mkdir -p build/android/third_party
@@ -197,7 +197,7 @@ jobs:
           fi
 
       - name: Debug
-        if: ${{ !inputs.android_only && github.ref_name != 'halo/bomb-run-v90' }}
+        if: ${{ !inputs.android_only && github.ref_name != 'halo/bomb-run-v91' }}
         env:
           HALO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 tools/ci_build.py android debug
@@ -205,7 +205,7 @@ jobs:
       # Source-only objective policy and launcher checks run before
       # expensive native compilation when the isolated build is selected.
       - name: Test bot objectives and Android launcher
-        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v90' }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v91' }}
         run: |
           python3 tools/test_bot_objective_policy.py -v
           python3 tools/test_all_multiplayer_modes.py -v
@@ -250,7 +250,7 @@ jobs:
           python3 tools/test_v61_flat_launcher.py -v
           python3 -m unittest tools.test_group_rating_native -v
           python3 -m unittest tools.test_sticks_and_stones -v
-          python3 -m unittest tools.test_vip tools.test_bomb -v
+          python3 -m unittest tools.test_vip tools.test_bomb tools.test_ce_projectile_velocity tools.test_bomb_callouts -v
           python3 -m unittest tools.test_v65_compact_launcher -v
           python3 -m unittest tools.test_v66_play_dock -v
           python3 -m unittest tools.test_v67_simple_tools -v
@@ -427,7 +427,7 @@ jobs:
         run: python3 tools/ci_build.py android release
 
       - name: Verify packaged native-menu fonts and game image
-        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v90' }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v91' }}
         run: |
           python3 tools/verify_android_ui_assets.py dist/halo-android-release/app-release.apk
           python3 tools/verify_android_icon_v40.py dist/halo-android-release/app-release.apk

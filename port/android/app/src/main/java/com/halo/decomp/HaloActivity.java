@@ -69,9 +69,12 @@ public class HaloActivity extends SDLActivity {
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
 
-    /** Local, bundled original voice samples. Android SoundPool needs no
+    /** Local, bundled voice and radio samples. Android SoundPool needs no
      * TTS engine, voice download, microphone or network to play them. */
     private SoundPool rewardCallouts;
+    private int bombAudioGeneration;
+    private final int[] bombSamples = new int[7];
+    private final boolean[] bombLoaded = new boolean[7];
     private int rewardEnhancementsSample;
     private int rewardReconSample;
     private int rewardPhantomWarningSample;
@@ -274,8 +277,7 @@ public class HaloActivity extends SDLActivity {
         }
     }
 
-    /** Load two recorded voice clips and one original public alert sound.
-     * Unlike Android TTS,
+    /** Preload killstreak and Bomb Run callouts. Unlike Android TTS,
      * this works even if the phone has no installed offline speech voices.
      * Each sample is under 200 KB; asynchronous load completes long before
      * the player can normally earn a three-kill streak. */
@@ -297,6 +299,8 @@ public class HaloActivity extends SDLActivity {
                             rewardPhantomWarningLoaded = status == 0;
                         if (sample == rewardReconSample)
                             rewardReconLoaded = status == 0;
+                        for (int i = 0; i < bombSamples.length; i++)
+                            if (sample == bombSamples[i]) bombLoaded[i] = status == 0;
                         if (status != 0)
                             Log.w("HaloCallouts", "Bundled reward sample failed to load: " + status);
                     }));
@@ -306,6 +310,13 @@ public class HaloActivity extends SDLActivity {
                     rewardCallouts.load(this, R.raw.halo_reward_recon, 1);
             rewardPhantomWarningSample =
                     rewardCallouts.load(this, R.raw.halo_reward_phantom_warning, 1);
+            bombSamples[0] = rewardCallouts.load(this, R.raw.halo_bomb_planted, 1);
+            bombSamples[1] = rewardCallouts.load(this, R.raw.halo_bomb_attackers_win, 1);
+            bombSamples[2] = rewardCallouts.load(this, R.raw.halo_bomb_defenders_win, 1);
+            bombSamples[3] = rewardCallouts.load(this, R.raw.halo_bomb_go, 1);
+            bombSamples[4] = rewardCallouts.load(this, R.raw.halo_bomb_moveout, 1);
+            bombSamples[5] = rewardCallouts.load(this, R.raw.halo_bomb_locknload, 1);
+            bombSamples[6] = rewardCallouts.load(this, R.raw.halo_bomb_defused, 1);
             if (rewardEnhancementsSample == 0 || rewardReconSample == 0 ||
                     rewardPhantomWarningSample == 0)
                 Log.w("HaloCallouts", "Could not queue bundled reward samples");
@@ -316,6 +327,33 @@ public class HaloActivity extends SDLActivity {
                 rewardCallouts = null;
             }
         }
+    }
+
+    /** Bomb state already carries the host's outcome to every phone. */
+    public void announceBomb(int event) {
+        if (event < 0 || event >= bombSamples.length) return;
+        runOnUiThread(() -> {
+            final int generation = ++bombAudioGeneration;
+            if (rewardAudioClosed || !rewardActivityResumed || rewardCallouts == null ||
+                    isFinishing() || isDestroyed()) return;
+            playCallout(bombSamples[event], bombLoaded[event]);
+            if (event == 6) {
+                // The classic defuse clip lasts 1.78s. Let it finish before CT win.
+                getWindow().getDecorView().postDelayed(() -> {
+                    if (generation == bombAudioGeneration)
+                        playCallout(bombSamples[2], bombLoaded[2]);
+                }, 1900);
+            }
+        });
+    }
+
+    private void playCallout(int sample, boolean loaded) {
+        if (rewardAudioClosed || !rewardActivityResumed || rewardCallouts == null ||
+                isFinishing() || isDestroyed() || sample == 0 || !loaded) return;
+        if (rewardActiveStream != 0) rewardCallouts.stop(rewardActiveStream);
+        rewardActiveStream = rewardCallouts.play(sample, 0.9f, 0.9f, 1, 0, 1.0f);
+        if (rewardActiveStream == 0)
+            Log.w("HaloCallouts", "Bundled game sample playback unavailable");
     }
 
     /** Invoked only from the already validated local recipient's HUD.
@@ -497,6 +535,7 @@ public class HaloActivity extends SDLActivity {
         HaloNotice.background(this);
         publishVideoVisibility(false);
         rewardActivityResumed = false;
+        bombAudioGeneration++;
         if (touchControls != null)
             touchControls.stopDeviceInput();
         if (rewardCallouts != null && rewardActiveStream != 0) {

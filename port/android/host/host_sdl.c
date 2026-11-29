@@ -726,7 +726,7 @@ int host_sdl_show_toast(const char *message, int duration, int gravity, int x, i
  * remote packets. Use SDL's JNI environment on this thread and a *local*
  * Activity reference. Java queues bundled sample playback on Android's UI
  * thread. No downloaded audio or copyrighted Halo announcer tags. */
-int host_android_announce_killstreak(int award)
+static int host_android_callout(char const *method, int value)
 {
 	JNIEnv *env;
 	jobject activity;
@@ -734,10 +734,6 @@ int host_android_announce_killstreak(int award)
 	jmethodID announce;
 	int delivered = 0;
 
-	/* Match the native HUD and Java audio receiver's supported IDs.
-	 * 14 is the global God Mode/Phantom warning. */
-	if (award != 3 && award != 5 && award != 14)
-		return 0;
 	env = (JNIEnv *)SDL_GetAndroidJNIEnv();
 	if (!env)
 		return 0;
@@ -747,10 +743,10 @@ int host_android_announce_killstreak(int award)
 	activity_class = (*env)->GetObjectClass(env, activity);
 	if (activity_class)
 	{
-		announce = (*env)->GetMethodID(env, activity_class, "announceKillstreak", "(I)V");
+		announce = (*env)->GetMethodID(env, activity_class, method, "(I)V");
 		if (announce)
 		{
-			(*env)->CallVoidMethod(env, activity, announce, (jint)award);
+			(*env)->CallVoidMethod(env, activity, announce, (jint)value);
 			delivered = !(*env)->ExceptionCheck(env);
 		}
 		(*env)->DeleteLocalRef(env, activity_class);
@@ -759,6 +755,21 @@ int host_android_announce_killstreak(int award)
 		(*env)->ExceptionClear(env);
 	(*env)->DeleteLocalRef(env, activity);
 	return delivered;
+}
+
+int host_android_announce_killstreak(int award)
+{
+    if (award != 3 && award != 5 && award != 14) return 0;
+    return host_android_callout("announceKillstreak",award);
+}
+
+/* 0 planted, 1 attackers win, 2 defenders win, 3..5 start, 6 defused.
+ * Called for host-owned
+ * Bomb Run state transitions on each phone, including eliminated players. */
+int host_android_announce_bomb(int event)
+{
+    if (event<0 || event>6) return 0;
+    return host_android_callout("announceBomb",event);
 }
 
 /* ---------- a message for the player (a host of another network version) */

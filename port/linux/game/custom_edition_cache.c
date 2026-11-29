@@ -713,6 +713,9 @@ static boolean custom_edition_cache_tags_convert(
 		(long)conversion.shaders_retyped,
 		(long)conversion.chicago_extended_shaders,
 		(long)conversion.bitmaps_prepared);
+    if(conversion.projectile_velocities_limited)
+        error(_error_silent,"custom edition: %ld projectile velocities limited for safe hitscan flight",
+            (long)conversion.projectile_velocities_limited);
 	custom_edition_cache_globals.behaviours = conversion.behaviours;
 	custom_edition_behaviours_log(conversion.behaviours);
 	if (conversion.shaders_mistyped)

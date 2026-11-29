@@ -158,6 +158,9 @@ static boolean bots_objective_route(real_point3d const *start,real_point3d const
 static boolean bots_objective_cover(real_point3d const *center,long ordinal,real_point3d *point) {
     *point=*center;point->y+=ordinal%2?-4:4;return TRUE;
 }
+#define HALO_ANDROID 1
+static int audio[7];
+static int host_android_announce_bomb(int event) {CHECK(event>=0&&event<7);audio[event]++;return 1;}
 #include "bomb_impl.inc"
 static void arm(int i) {
     units[i].object.damage_flags=0;units[i].object.parent_object_index=NONE;
@@ -168,6 +171,7 @@ static void setup(int number) {
     memset(players,0,sizeof(players));memset(units,0,sizeof(units));
     memset(&variant,0,sizeof(variant));memset(&slayer,0,sizeof(slayer));
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));memset(marker,0,sizeof(marker));
+    memset(audio,0,sizeof(audio));
     routes_bad=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_bomb;
     map.netgame_equipment.count=0;
@@ -382,7 +386,25 @@ static void test_two_sites_and_bot_recovery(void) {
     setup(0);begin();client=1;map_checked=0;routes_bad=1;
     CHECK(map_check());valid();
 }
+static void test_callouts(void) {
+    byte buffer[sizeof(state)];
+    setup(0);begin();CHECK(audio[0]==0&&audio[1]==0&&audio[2]==0&&audio[3]==1);
+    goals();CHECK(audio[3]==1);
+    plant();CHECK(audio[0]==1);goals();goals();next_tick(NONE,0);CHECK(audio[0]==1);
+    bomb_write_network_state(buffer,sizeof(buffer));
+    announced_start=announced_plant=announced_result=-1;memset(audio,0,sizeof(audio));client=1;
+    CHECK(bomb_read_network_state(buffer,sizeof(buffer),TRUE));CHECK(audio[0]==1);
+    CHECK(bomb_read_network_state(buffer,sizeof(buffer),FALSE));CHECK(audio[0]==1);
+    client=0;tick=state.phase_tick+BOMB_FUSE_TICKS;update();CHECK(audio[1]==1&&audio[2]==0);
+    goals();CHECK(audio[1]==1);
+    setup(0);begin();plant();kill_side(1);next_tick(NONE,0);CHECK(audio[0]==1&&audio[1]==1);
+    setup(0);begin();kill_side(0);next_tick(NONE,0);CHECK(audio[0]==0&&audio[2]==1);
+    setup(0);begin();plant();
+    for(int i=0;i<BOMB_DEFUSE_TICKS;i++)next_tick(player_ids[1],1);
+    CHECK(audio[6]==1&&audio[2]==0);goals();CHECK(audio[6]==1);
+    setup(0);map_bad=1;update();goals();CHECK(audio[0]==0&&audio[1]==0&&audio[2]==0);
+}
 int main(void) {
-    test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
+    test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;
 }
