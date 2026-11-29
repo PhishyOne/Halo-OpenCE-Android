@@ -157,13 +157,13 @@ def test_echo419_manual_and_last_drop(stagekit, tmp_path):
     for action in ('jump', 'wait'):
         folder = tmp_path/action
         runner.generate(stagekit, 'royale_crossroads', folder)
-        session = runner.play(folder, seconds=82, input='echo419-'+action)
+        session = runner.play(folder, seconds=115, input='echo419-'+action)
         assert 'Echo 419: boarded 1' in session.log
         drops = re.findall(r'Echo 419: dropped seat 0 at tick (\d+)', session.log)
         landings = re.findall(r'Echo 419: landed at tick (\d+)', session.log)
         assert len(drops) == len(landings) == 1, (action, drops, landings)
         drop, landed = int(drops[0]), int(landings[0])
-        assert 90 <= drop <= 1800 and drop + 60 < landed < drop + 450
+        assert 90 <= drop <= 1800 and drop + 400 < landed < drop + 1400
         places = session.places()
         assert max(z for x, y, z in places) > 75
         assert any(15 < z < 65 for x, y, z in places)
@@ -247,7 +247,7 @@ def test_guided_drops_land_near_loot(stagekit, tmp_path):
             if other != name:
                 data[offset:offset+8] = b'qa_skip_'
         path.write_bytes(data)
-        session = runner.play(folder, seconds=70, input='echo419-guide')
+        session = runner.play(folder, seconds=115, input='echo419-guide')
         check_flown_route(session)
         drops = re.findall(r'dropped seat 0 at tick (\d+)', session.log)
         assert len(drops) == 1 and 90 <= int(drops[0]) < 1800
@@ -271,7 +271,7 @@ def test_complete_map_replays_seeded_drops(stagekit, tmp_path):
     for index, seed in enumerate([27, 419, 27]):
         folder = tmp_path/str(index)
         runner.generate(stagekit, 'royale_crossroads', folder)
-        session = runner.play(folder, seconds=70, input=f'echo419-guide:{seed}')
+        session = runner.play(folder, seconds=115, input=f'echo419-guide:{seed}')
         result = re.findall(r'planned clearing (\d+) spot (\d+) at ([-.\d]+) ([-.\d]+)', session.log)
         assert len(result) == 1 and 'guided touchdown at' in session.log
         assert f'drop seed {seed}' in session.log

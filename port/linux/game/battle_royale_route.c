@@ -79,7 +79,7 @@ static int clearing_in_reach(const struct br_drop_route *r, struct battle_royale
 	float across=(p.y-r->start.y)*r->forward_x-(p.x-r->start.x)*r->forward_y;
 	float length=(r->end.x-r->start.x)*r->forward_x+(r->end.y-r->start.y)*r->forward_y;
 	float altitude=r->start.z<r->end.z ? r->start.z : r->end.z;
-	float reach=(altitude-p.z-1.5f)*(.22f/.52f)-3.f;
+	float reach=br_drop_reach(altitude-p.z-1.5f);
 	int latest;
 	float margin=1.7f+br_drop_side(15)+length/BR_ROUTE_TICKS;
 	/* The 1.7-unit circle encloses the sixteen cell centers plus their jitter. */

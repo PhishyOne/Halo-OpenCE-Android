@@ -109,6 +109,7 @@ and each bot's kills and deaths; debug.bot_trace logs each bot's state.
 
 #include "bots.h"
 #include "battle_royale_island.h"
+#include "battle_royale_flight.h"
 #include "bots_combat.h"
 #include "bots_objectives_policy.h"
 #include "bot_vehicle_driver_policy.h"
@@ -311,6 +312,7 @@ struct bots_bot
 	real_point3d goal_point;
 	long goal_surface_index;
 	long goal_tick;
+	long next_royale_cover_tick;
 	short roam_index;
 	/* the roaming place is towards an enemy (looked at again sooner) */
 	boolean hunting;
@@ -1373,6 +1375,12 @@ static void bots_prepare_map(void)
 			TAG_BLOCK_GET_ELEMENT(&scenario->players, index, struct player_starting_location);
 
 		bots_add_roam_point(&location->position);
+	}
+	/* Loot rooms double as useful indoor destinations on an authored island. */
+	if (battle_royale_island_map()) for(index=0;index<scenario->cutscene_flags.count;index++) {
+		struct scenario_cutscene_flag const *flag=TAG_BLOCK_GET_ELEMENT(
+			&scenario->cutscene_flags,index,struct scenario_cutscene_flag);
+		if (!strncmp(flag->name,"br_in_",6)) bots_add_roam_point(&flag->position);
 	}
 	{
 		real_point3d low = { REAL_MAX, REAL_MAX, REAL_MAX }, high = { -REAL_MAX, -REAL_MAX, -REAL_MAX };
@@ -3958,6 +3966,58 @@ static void bots_bot_trace(struct bots_bot *bot, long bot_index, struct bots_tic
 	}
 }
 
+/* An unarmed insertion bot gets equipment before optional vehicle or enemy
+   pursuit. A pressured armed bot can take a nearby, genuinely occluded room. */
+static boolean bots_royale_goal(struct bots_bot *bot, struct bots_tick *tick)
+{
+	long i, total, start, attempts=0;
+	if (!battle_royale_island_active() || !battle_royale_island_can_loot(&tick->position)) return FALSE;
+	if (tick->weapon_index==NONE) {
+		if (bot->goal_kind==_bots_goal_item && tick->now-bot->goal_tick<TICKS_PER_SECOND*12) {
+			struct object_datum *item=object_try_and_get(bot->item_index);
+			if (item && item->object.parent_object_index==NONE) return TRUE;
+		}
+		if (tick->now>=bot->item_check_tick) {
+			long item=bots_find_item(bot,tick->unit,&tick->position,30.f);
+			bot->item_check_tick=tick->now+TICKS_PER_SECOND;
+			if (item!=NONE) {
+				real_point3d ground;
+				long surface=bots_surface_below(&object_get(item)->object.position,&ground);
+				if(surface!=NONE) {
+					bots_set_goal(bot,_bots_goal_item,&ground,surface);
+					bot->item_index=item;
+					return TRUE;
+				}
+			}
+		}
+		return FALSE;
+	}
+	if (bot->goal_kind==_bots_goal_objective && bot->next_royale_cover_tick>tick->now &&
+		bots_distance2d(&tick->position,&bot->goal_point)>1.f) return TRUE;
+	if (!tick->fighting || bot->target_player_index==NONE ||
+		tick->now-bot->target_seen_tick>TICKS_PER_SECOND ||
+		(tick->unit->object.shield_vitality>.45f && tick->now-bot->hurt_tick>TICKS_PER_SECOND) ||
+		tick->now<bot->next_royale_cover_tick) return FALSE;
+	bot->next_royale_cover_tick=tick->now+TICKS_PER_SECOND*3;
+	total=bots_globals.roam_point_count;
+	if (!total) return FALSE;
+	start=DATUM_INDEX_TO_ABSOLUTE_INDEX(bot->player_index)%total;
+	for(i=0;i<total;i++) {
+		real_point3d point=bots_globals.roam_points[(start+i)%total],eye=point;
+		real_point3d threat=bot->target_last_position,ground;
+		real distance=bots_distance2d(&point,&tick->position);
+		if(distance<2.f || distance>16.f || !battle_royale_island_can_loot(&point)) continue;
+		eye.z+=.55f; threat.z+=.55f;
+		if(bots_line_of_sight(tick->player->unit_index,&eye,&threat,NONE)) continue;
+		if(++attempts>2) break;
+		if(!bots_objective_route(&tick->position,&point,&ground)) continue;
+		bots_set_goal(bot,_bots_goal_objective,&ground,bots_surface_below(&ground,NULL));
+		platform_log("bots: Royale seat %ld moving to cover",DATUM_INDEX_TO_ABSOLUTE_INDEX(bot->player_index));
+		return TRUE;
+	}
+	return FALSE;
+}
+
 static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_action *action)
 {
 	struct bots_tick tick;
@@ -4057,7 +4117,11 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bots_bot_fight(bot, &tick);
 	/* Objectives may change while we are fighting; update the destination
 	   without waiting for the enemy to disappear. */
-	if (battle_royale_island_bot_goal(&tick.position, &zone_goal))
+	if (bots_royale_goal(bot,&tick))
+	{
+		/* The weapon or covered position already owns this movement goal. */
+	}
+	else if (battle_royale_island_bot_goal(&tick.position, &zone_goal))
 	{
 		/* This map has broad walkable BSP cells; the normal path follower also
 		   steers directly while a surface search is pending. */

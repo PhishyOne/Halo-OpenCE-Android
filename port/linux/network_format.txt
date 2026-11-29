@@ -1,4 +1,4 @@
-version 64
+version 65
 bound CHAT_TEXT_SIZE 64
 bound DISCORD_ID_SIZE 24
 bound DISCORD_NAME_SIZE 40
@@ -110,6 +110,7 @@ enum _distributed_message_player_inputs 14
 enum _distributed_message_player_prediction 1
 enum _distributed_message_player_statistics 3
 enum _distributed_message_relayed_actions 15
+enum _distributed_message_royale_state 107
 enum _distributed_message_shield_effects 91
 enum _distributed_message_structure_bsp 65
 enum _distributed_message_unit_states 2
@@ -144,6 +145,8 @@ enum _distributed_unit_part_riding_bit 0
 enum _distributed_unit_part_up_bit 1
 enum _distributed_unit_placed_bit 1
 enum _distributed_unit_predicted_bit 7
+enum _distributed_unit_royale_aboard_bit 2
+enum _distributed_unit_royale_falling_bit 3
 enum _distributed_unit_shield_charging_bit 5
 enum _distributed_unit_shield_depleted_bit 4
 enum _distributed_unit_shield_over_charging_bit 6
@@ -256,6 +259,8 @@ size message_server_pregame_countdown 0x02
 size message_server_pregame_keep_alive 0x04
 size message_server_remove_player_ingame 0x24
 size message_server_switch_to_pregame 0x04
+struct battle_royale_point 15cafc17a1e2
+struct br_drop_route 0e3acb8fb894
 struct career_result 2647c82ed809
 struct distributed_actor_damage 96a57e13e2b8
 struct distributed_actor_damage_message f985e899a708
@@ -319,6 +324,7 @@ struct distributed_pings_message 35c6009dee29
 struct distributed_player_input a0cf65a1197c
 struct distributed_player_ping 377e0e3045f4
 struct distributed_player_statistics 2a44afb8f96c
+struct distributed_royale_state 09c6675e019c
 struct distributed_statistics_message 79134e6e9811
 struct distributed_structure_bsp 53f7d5067cc9
 struct distributed_structure_bsp_message 096278a05681

@@ -1,6 +1,7 @@
 """Build the playable Halo Royale cache from an authored StageKit map and private Halo HEK tags."""
 import argparse
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path, PureWindowsPath
@@ -142,10 +143,12 @@ def private_map(geometry, stock, sky, output):
         authored = Path(folder) / 'tags'
         authored.mkdir()
         # A distinct cache name allows the Android importer to keep the original island.
-        scenario_path = r'levels\halo_royale\east_millworks' if output.stem == 'east_millworks' else SCENARIO
+        if not re.fullmatch(r'[a-z][a-z0-9_]{0,30}',output.stem):
+            raise ValueError('Use a lowercase map basename of at most 31 letters, digits or underscores')
+        scenario_path = 'levels\\halo_royale\\' + output.stem
         expected = required | prepare_geometry(geometry, authored, sky, scenario_path)
         # The stock afternoon sky reaches maximum fog after 274 m. The
-        # island is 8 km across and Echo 419 flies at 240 m above the plain.
+        # island is 8 km across and Echo 419 flies at 500 m above the plain.
         sky_tag = sky__def.build(filepath=tag_file(stock, sky + '.sky'))
         atmosphere = sky_tag.data.tagdata
         atmosphere.outdoor_fog_start_distance = 175

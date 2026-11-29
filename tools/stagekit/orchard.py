@@ -186,6 +186,7 @@ def countryside(scene):
             # Never place solid foliage on a road, inside a building or on a drop.
             if -320<x<1400 and -85<y<100: continue
             if any((x-X)**2+(y-Y)**2 < 12**2 for _,X,Y in LANDINGS): continue
+            if any(a-3<x<a+w+3 and b-3<y<b+d+3 for a,b,w,d in scene.buildings): continue
             scene.tree(x,y,n==0,rng)
         for n in range(12):
             a, r = rng.uniform(0,2*math.pi),rng.uniform(8,70)
@@ -193,6 +194,7 @@ def countryside(scene):
             if -320<x<1400 and -85<y<100: continue
             # Keep bushes and grass clear of the entire 4x4 landing formation.
             if any((x-X)**2+(y-Y)**2 < 8**2 for _,X,Y in LANDINGS): continue
+            if any(a-1.5<x<a+w+1.5 and b-1.5<y<b+d+1.5 for a,b,w,d in scene.buildings): continue
             z=elevation(x,y)
             if n%3 == 0:
                 # A low asymmetric bush with a light crown and shaded flanks.
@@ -262,6 +264,22 @@ def build():
             s.loot.append(('br_fixed_'+name,(x-1.5,y+2.5,.69)))
         s.tree(x-22,y+13,False,rng)
         s.tree(x+22,y+14,True,rng)
+    # North Meadow's flat survey pad becomes a second useful village.
+    # Keep the central cache and all four landing formations unobstructed.
+    millworks.road(s,[(-802,2392),(-702,2392),(-702,2510),(-802,2510),(-802,2392)])
+    s.slab('lane',-802,2464,100,4,.027)
+    for x,y,w,d,h,wall,roof,kind in [
+        (-788,2410,10,9,3.5,'plaster','roof','house'),
+        (-765,2410,10,9,3.5,'brick','slate','house'),
+        (-732,2410,12,9,3.5,'plaster','roof','house'),
+        (-790,2482,11,10,3.5,'brick','slate','house'),
+        (-766,2482,10,9,3.5,'plaster','roof','house'),
+        (-732,2482,20,15,4.5,'timber','slate','barn')]:
+        s.building(x,y,w,d,h,wall,roof,kind=='barn')
+        s.furnish(len(s.buildings)+1,x,y,w,d,h,kind)
+        s.slab('lane',x+w*.5-1.5,y-7,3,7,.024)
+    for x,y in [(-813,2428),(-812,2498),(-692,2440),(-692,2504)]:
+        s.tree(x,y,True,rng)
     millworks.populate(s)
     countryside(s)
     return s

@@ -96,7 +96,7 @@ void cache_set_scenario(long handle);
 /* where the structure BSP is in the file, how big, and where in memory */
 void cache_bsp_place(struct scenario_structure_bsp_reference *reference);
 /* the map */
-void cache_write(char const *path, long *tag_count);
+void cache_write(char const *path, long *tag_count, short scenario_type);
 
 /* ---------- prototypes/COLLISION.C */
 

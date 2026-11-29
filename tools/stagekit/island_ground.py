@@ -4,7 +4,7 @@ from bisect import bisect_right
 import struct
 
 HALF = 4000
-CEILING = 304.8
+CEILING = 900.0
 UNIT = 3.048
 WATER = -1.85
 BED = -3.6
@@ -161,7 +161,7 @@ class Ground:
     def write_include(self, f):
         # StageKit builds 32-bit little-endian CE cache structures. Packing them
         # explicitly avoids host pointer sizes or Python floating-point layout.
-        f.write(f"#define ORCHARD_WATER_LEVEL ({WATER}f/3.048f)\n#define ORCHARD_BED_LEVEL ({BED}f/3.048f)\n")
+        f.write(f"#define ORCHARD_WATER_LEVEL ({WATER}f/3.048f)\n#define ORCHARD_BED_LEVEL ({BED}f/3.048f)\n#define ORCHARD_CEILING_LEVEL ({CEILING}f/3.048f)\n")
         for name,(fmt,rows) in self.collision().items():
             pack=struct.Struct('<'+fmt).pack
             f.write(f'static const unsigned char ground_{name}[{len(rows)}][{struct.calcsize("<"+fmt)}] = {{\n')

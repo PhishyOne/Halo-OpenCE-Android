@@ -2,6 +2,7 @@
 #define BATTLE_ROYALE_SCATTER_H
 
 #include "battle_royale_round.h"
+#include "battle_royale_drop.h"
 
 enum { BR_DROP_OPEN = 90, BR_LAST_JUMP = 1800, BR_ROUTE_TICKS = 1980,
 	BR_MAX_CLEARINGS = 64, BR_CLEARING_SPOTS = 16 };

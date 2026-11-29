@@ -11,10 +11,13 @@
 #include "objects/objects.h"
 #include "objects/damage.h"
 #include "objects/damage_effect_definitions.h"
+#include "physics/collisions.h"
 #include "units/units.h"
 #include "battle_royale_island.h"
+#include "battle_royale_flight.h"
 #include "battle_royale_storm.h"
 #include "network_chat.h"
+#include "network_distributed.h"
 #include <math.h>
 
 void platform_log(const char *format, ...);
@@ -53,10 +56,11 @@ void battle_royale_island_begin(const struct br_drop_route *route, const struct 
 	float half_y = (route->upper.y - route->lower.y) * .5f;
 	int i, candidates = 0;
 	/* Offline Match creates a split-screen server with remote connections disabled. */
-	if ((game_connection() != _game_connection_local && !network_game_is_splitscreen_local()) ||
+	if ((game_connection() != _game_connection_local && game_connection() != _game_connection_network_server) ||
 		!pool->site_count || !(half_x > 0 && half_y > 0))
 		return;
-	island.highlands = tag_loaded('scnr', "levels\\halo_royale\\east_millworks") != NONE;
+	island.highlands = tag_loaded('scnr', "levels\\halo_royale\\east_millworks") != NONE ||
+		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v2") != NONE;
 	island.route = *route;
 	island.island.x = (route->upper.x + route->lower.x) * .5f;
 	island.island.y = (route->upper.y + route->lower.y) * .5f;
@@ -78,11 +82,46 @@ void battle_royale_island_begin(const struct br_drop_route *route, const struct 
 	island.trace = *config_string("debug.network_test") && strcmp(config_string("debug.network_test"), "off");
 	br_storm_sample(&island.island, &island.finish, 0, &island.storm);
 	island.storm.state = island.elimination ? BR_INSERTION : BR_EXPLORING;
-	platform_log("Halo Royale: offline map active; storm %d, finish %.2f %.2f, damage tag %08lx",
+	platform_log("Halo Royale: host map active; storm %d, finish %.2f %.2f, damage tag %08lx",
 		island.elimination, island.finish.x, island.finish.y, (unsigned long)island.damage_tag);
 }
 
 void battle_royale_island_landed(void) { island.landed = TRUE; }
+
+void battle_royale_island_send(void)
+{
+	struct { struct distributed_message_header header; struct distributed_royale_state state; } message;
+	if (!island.active || game_connection()!=_game_connection_network_server || game_time_get()%6) return;
+	message.state.route=island.route; message.state.finish=island.finish;
+	message.state.elapsed=island.elapsed;
+	message.state.generation=network_game_get_number_of_games_played();
+	message.state.flags=BR_NET_ACTIVE | (island.landed?BR_NET_LANDED:0) |
+		(island.elimination?BR_NET_ELIMINATION:0) | (island.highlands?BR_NET_HIGHLANDS:0);
+	distributed_send(&message,_distributed_message_royale_state,1,sizeof(message),_distributed_to_clients);
+}
+
+void battle_royale_island_receive(const struct distributed_royale_state *state)
+{
+	float half_x,half_y;
+	boolean first=!island.active, was_landed=island.landed;
+	if (game_connection()!=_game_connection_network_client || !battle_royale_island_map() ||
+		!distributed_royale_state_valid(state,network_game_get_number_of_games_played())) return;
+	island.route=state->route; island.finish=state->finish; island.elapsed=state->elapsed;
+	island.active=TRUE; island.landed=(state->flags&BR_NET_LANDED)!=0;
+	island.elimination=(state->flags&BR_NET_ELIMINATION)!=0;
+	island.highlands=(state->flags&BR_NET_HIGHLANDS)!=0;
+	half_x=(state->route.upper.x-state->route.lower.x)*.5f;
+	half_y=(state->route.upper.y-state->route.lower.y)*.5f;
+	island.island.x=(state->route.upper.x+state->route.lower.x)*.5f;
+	island.island.y=(state->route.upper.y+state->route.lower.y)*.5f;
+	island.island.radius=square_root(half_x*half_x+half_y*half_y)+1.f;
+	br_storm_sample(&island.island,&island.finish,island.elapsed,&island.storm);
+	if (!island.elimination) island.storm.state=BR_EXPLORING;
+	else if (!island.landed) island.storm.state=BR_INSERTION;
+	if(first || was_landed!=island.landed)
+		platform_log("Halo Royale: client host projection landed %d elimination %d finish %.2f %.2f",
+			island.landed,island.elimination,island.finish.x,island.finish.y);
+}
 
 static void storm_damage_players(void)
 {
@@ -156,7 +195,7 @@ void battle_royale_island_tick(void)
 	if (island.landed && island.elimination) {
 		enum br_storm_state old = island.storm.state;
 		br_storm_sample(&island.island, &island.finish, island.elapsed, &island.storm);
-		if (old != island.storm.state) {
+		if (old != island.storm.state && game_connection()!=_game_connection_network_client) {
 			char msg[96];
 			if (island.storm.state == BR_HOLDING)
 				sprintf(msg, "Zone %d closes in %d seconds.", island.storm.stage, island.storm.seconds_left);
@@ -164,9 +203,11 @@ void battle_royale_island_tick(void)
 				sprintf(msg, "Zone %d is closing.", island.storm.stage);
 			else strcpy(msg, "Final zone closed.");
 			network_chat_host_notice(msg);
+			if (game_connection()==_game_connection_network_server) distributed_send_notice(msg);
 			platform_log("Halo Royale: %s At storm tick %d.", msg, island.elapsed);
 		}
-		if (island.elapsed && island.elapsed % 30 == 0) storm_damage_players();
+		if (game_connection()!=_game_connection_network_client && island.elapsed && island.elapsed % 30 == 0)
+			storm_damage_players();
 		if (island.elapsed < 2000000000) ++island.elapsed;
 	}
 #ifdef HALO_ANDROID
@@ -180,12 +221,34 @@ void battle_royale_island_tick(void)
 boolean battle_royale_island_bot_goal(const real_point3d *position, real_point3d *goal)
 {
 	struct battle_royale_circle target;
+	real dx,dy,distance;
+	real_point3d start;
+	real_vector3d down;
+	struct collision_result collision;
 	if (!island.active || !island.elimination || !island.landed) return FALSE;
 	target = island.storm.next;
 	target.radius *= .90f;
 	if (!battle_royale_outside(&target, position->x, position->y)) return FALSE;
-	goal->x = target.x; goal->y = target.y; goal->z = island.finish.z + 1.f;
+	dx=position->x-target.x; dy=position->y-target.y;
+	distance=square_root(dx*dx+dy*dy);
+	/* Enter from this bot's side; do not funnel the entire roster to the center. */
+	goal->x=target.x+dx*(target.radius*.72f/MAX(.01f,distance));
+	goal->y=target.y+dy*(target.radius*.72f/MAX(.01f,distance));
+	start=*goal; start.z=island.route.upper.z-.1f;
+	down=(real_vector3d){0,0,island.route.lower.z-start.z};
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit)|FLAG(_collision_test_front_facing_surfaces_bit),
+		&start,&down,NONE,&collision) || collision.type!=_collision_result_structure) return FALSE;
+	*goal=collision.point;
 	return TRUE;
+}
+
+boolean battle_royale_island_can_loot(const real_point3d *position)
+{
+	if (!island.active) return FALSE;
+	if (!island.elimination || !island.landed) return TRUE;
+	if (battle_royale_outside(&island.storm.current,position->x,position->y)) return FALSE;
+	if (!battle_royale_outside(&island.storm.next,position->x,position->y)) return TRUE;
+	return island.storm.state==BR_HOLDING && island.storm.seconds_left>25;
 }
 
 /* Only the arc near this camera needs drawing on the flat island. Vertices are

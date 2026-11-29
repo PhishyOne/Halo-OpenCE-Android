@@ -98,6 +98,25 @@ jobs:
       - name: Release
         run: python tools/ci_build.py linux release
 
+      - name: Export authored Royale geometry
+        if: github.ref_name == 'halo/royale-glide-v93'
+        run: |
+          mkdir -p "$RUNNER_TEMP/royale-stagekit" dist/halo-royale-geometry
+          PYTHONPATH=tools/stagekit/tests python - <<'PYGEN'
+          import os
+          from pathlib import Path
+          import runner
+          tool=runner.build(Path(os.environ['RUNNER_TEMP'])/'royale-stagekit')
+          runner.run_tool(tool,'royale_crossroads',Path('dist/halo-royale-geometry/geometry.map').resolve())
+          PYGEN
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'halo/royale-glide-v93'
+        with:
+          name: halo-royale-geometry
+          path: dist/halo-royale-geometry
+          retention-days: 3
+
       - name: Test
         run: |
           python -m pytest -q tools/test_linux_port.py tools/test_android_asm_convert.py tools/test_android_mirror_uploads.py tools/test_android_static_geometry.py tools/test_android_render_policy.py tools/test_android_ce_texture_cache.py tools/test_host_watch_hash.py tools/test_touch_menu.py tools/harness tools/test_profile.py tools/stagekit/tests tools/test_net_compare.py tools/test_server_sim.py tools/test_egg.py tools/test_deploy_gametypes.py
@@ -127,8 +146,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/lobby-maps-royale-v92' && '92' || '' }}
-      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || github.ref_name == 'halo/lobby-maps-royale-v92') && 'true' || 'false' }}
+      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/royale-glide-v93' && '93' || '' }}
+      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || github.ref_name == 'halo/royale-glide-v93') && 'true' || 'false' }}
     steps:
       - name: Install the toolchain
         run: |
@@ -162,7 +181,7 @@ jobs:
       # tarball supplies the exact byte-identical pinned musl 1.2.5 source.
       # Verify SHA-256 before extraction; do not change the pinned version.
       - name: Restore pinned musl source from verified mirror
-        if: ${{ inputs.android_only || github.ref_name == 'halo/lobby-maps-royale-v92' }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/royale-glide-v93' }}
         run: |
           if [ ! -f build/android/third_party/musl-1.2.5/include/stdio.h ]; then
             mkdir -p build/android/third_party
@@ -197,7 +216,7 @@ jobs:
           fi
 
       - name: Debug
-        if: ${{ !inputs.android_only && github.ref_name != 'halo/lobby-maps-royale-v92' }}
+        if: ${{ !inputs.android_only && github.ref_name != 'halo/royale-glide-v93' }}
         env:
           HALO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 tools/ci_build.py android debug
@@ -205,8 +224,9 @@ jobs:
       # Source-only objective policy and launcher checks run before
       # expensive native compilation when the isolated build is selected.
       - name: Test bot objectives and Android launcher
-        if: ${{ inputs.android_only || github.ref_name == 'halo/lobby-maps-royale-v92' }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/royale-glide-v93' }}
         run: |
+          python3 tools/test_royale_drop.py -v
           python3 tools/test_bot_objective_policy.py -v
           python3 tools/test_all_multiplayer_modes.py -v
           python3 tools/test_bot_vehicle_flip.py
@@ -430,7 +450,7 @@ jobs:
         run: python3 tools/ci_build.py android release
 
       - name: Verify packaged native-menu fonts and game image
-        if: ${{ inputs.android_only || github.ref_name == 'halo/lobby-maps-royale-v92' }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/royale-glide-v93' }}
         run: |
           python3 tools/verify_android_ui_assets.py dist/halo-android-release/app-release.apk
           python3 tools/verify_android_icon_v40.py dist/halo-android-release/app-release.apk

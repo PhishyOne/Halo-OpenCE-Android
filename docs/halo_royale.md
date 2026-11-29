@@ -39,3 +39,26 @@ python3 tools/stagekit/royale_release.py \
 ```
 
 The builder validates the source tag table, preserves the authored collision and placement markers, and checks that the compiled multiplayer cache contains the required stock and authored tags before replacing the destination. The source repository contains the island and builder. Keep the compiled map and retail tags local.
+
+## Suit-assisted insertion and Highlands v2
+
+The new island revision is `east_millworks_v2.map`. It raises the real BSP
+collision ceiling to 900 m and flies Echo 419 at 500 m above the plain.
+Existing imported island revisions remain usable: their flight stays below
+their original collision ceiling. Jump leaves the craft. The normal movement
+stick steers the suit; holding Crouch dives faster. A neutral stick brakes
+horizontal movement. The default sink is about 12.8 m/s, with up to 50.3 m/s
+of lateral control; continuous dive reaches about 36.6 m/s downward. From
+500 m the model takes about 39 seconds to glide or 14 seconds to dive.
+Touchdown restores ordinary movement and falling rules.
+
+North Meadow adds six enterable buildings, roads and indoor supplies, bringing
+the map to 21 furnished buildings, 120 loot markers and 75 seeded pickups.
+Royale bots seek a gun before optional pursuits while safe to loot, use
+occluded reachable positions when pressured, and approach the next safe
+circle from their own side instead of converging on its center.
+
+LAN hosts run the same insertion, loot and storm authority. Guests receive
+the host route and circle, predict their own suit steering, and use host
+aboard/falling flags. All peers require protocol 65. Handset performance
+and physical hotspot acceptance must still be verified on the group phones.

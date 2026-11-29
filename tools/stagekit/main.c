@@ -41,7 +41,7 @@ int main(
 			printf("%-12s %s\n", scenarios[index]->name, scenarios[index]->description);
 		return 0;
 	}
-	for (index = 0; argc == 3 && index < NUMBEROF(scenarios); index++)
+	for (index = 0; (argc == 3 || (argc == 4 && !strcmp(argv[3], "--multiplayer"))) && index < NUMBEROF(scenarios); index++)
 	{
 		if (!strcmp(scenarios[index]->name, argv[1]))
 			scenario = scenarios[index];
@@ -52,7 +52,8 @@ int main(
 		return 2;
 	}
 	stage_build(&stage, scenario);
-	cache_write(argv[2], &tag_count);
+	if (argc == 4) stage.scenario->type = _scenario_type_multiplayer;
+	cache_write(argv[2], &tag_count, stage.scenario->type);
 	printf("stagekit: %s: %s, %ld tags\n", scenario->name, argv[2], tag_count);
 	return 0;
 }

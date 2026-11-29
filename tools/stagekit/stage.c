@@ -148,11 +148,14 @@ static void globals_build(
 	struct game_globals_player_control *control;
 	struct game_globals_interface_tag_references *interface;
 	struct game_globals_player_information *player;
+	struct game_globals_multiplayer_information *multiplayer;
 	real *look;
 	void *data;
 
 	cache_tag_new(FOURCC('m', 'a', 't', 'g'), NONE, NONE, "globals\\globals", sizeof(struct game_globals), &data);
 	globals = data;
+	multiplayer = cache_block(&globals->multiplayer_information, 1, sizeof(*multiplayer));
+	cache_reference(&multiplayer->unit, biped_handle);
 	control = cache_block(&globals->player_control, 1, sizeof(*control));
 	look = cache_block(&control->look_function, 2, sizeof(real));
 	/* (StageKit's own: a stick turns the view as far as it is pushed, at most 100

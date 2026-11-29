@@ -1376,3 +1376,22 @@ transfer has a one-hour total preparation limit and can resume on another
 Start. A playlist's later maps are prepared before its first match. The
 launcher keeps the screen awake during preparation and shows progress.
 All phones need this version for the preparation/acknowledgement agreement.
+
+## Royale insertion and shared circle (version 65)
+
+Only the host chooses the flight, releases entrants and advances/damages the
+storm. Five times per second, host-only message 107 carries an 80-byte route,
+finish, elapsed counter, game generation and phase flags. Clients validate
+finite bounded coordinates, bounds, heading, generation, flags and size.
+Ordinary timestamp ordering rejects stale projections. Client HUDs sample
+the same circle and never apply storm damage independently.
+
+Two spare unit flag bits carry aboard/falling state through the existing
+unit codec, including late joins. Each client applies the same initial suit
+glide to its own biped prediction; the host alone authorizes the phase.
+Cabin positions ignore client predictions, while Jump still travels through
+the ordinary input stream. During descent, stick input steers and Crouch
+selects a faster dive; the suit ends at touchdown. Only an authorized fall
+gets the larger prediction speed bound. Ordinary later falls remain stock.
+New geometry raises the collision ceiling and uses a 500 m crossing; older
+map imports clamp the flight below their existing ceiling.

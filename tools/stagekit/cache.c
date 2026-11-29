@@ -320,7 +320,8 @@ void cache_set_scenario(
 
 void cache_write(
 	char const *path,
-	long *tag_count)
+	long *tag_count,
+	short scenario_type)
 {
 	struct cache_header header = { 0 };
 	unsigned long tag_data_offset = HEADER_BYTES + bsp_bytes;
@@ -339,7 +340,7 @@ void cache_write(
 	strcpy(header.name, "void");
 	/* (the port does not check a Custom Edition cache's build: StageKit's own) */
 	strcpy(header.build, "stagekit");
-	header.scenario_type = _scenario_type_solo;
+	header.scenario_type = scenario_type;
 	header.footer_signature = FOURCC('f', 'o', 'o', 't');
 	file = fopen(path, "wb");
 	if (!file || fwrite(&header, sizeof(header), 1, file) != 1 ||

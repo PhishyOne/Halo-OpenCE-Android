@@ -2421,9 +2421,9 @@ static void biped_update_physics(
 		desired_velocity.j = physics->movement_desired.j * physics->forward.i +
 			physics->movement_desired.i * physics->forward.j;
 		scale_vector2d(&desired_velocity, 1.f - physics->movement_penalty, &desired_velocity);
-		/* port: use the assigned drop target during a Halo Royale bot's first descent. */
+		/* port: suit glide and bot guidance apply only during Royale insertion. */
 		if (battle_royale_guided_velocity(physics->biped_index, &desired_velocity))
-			acceleration_maximum = .0264f;
+			acceleration_maximum = .035f;
 		acceleration.i = desired_velocity.i - physics->velocity.i;
 		acceleration.j = desired_velocity.j - physics->velocity.j;
 		direction = acceleration;
@@ -2434,6 +2434,8 @@ static void biped_update_physics(
 		physics->new_velocity.i = velocity_change.i + physics->velocity.i;
 		physics->new_velocity.j = velocity_change.j + physics->velocity.j;
 		physics->new_velocity.k = physics->velocity.k - global_gravity;
+		/* port: use the same suit sink/brake before normal biped collision. */
+		battle_royale_drop_vertical(physics->biped_index, &physics->new_velocity.k);
 		physics->out_flags = TEST_FLAG(in_flags, _biped_physics_in_slipping_bit) ?
 			FLAG(_biped_physics_out_slipping_bit) : 0;
 	}

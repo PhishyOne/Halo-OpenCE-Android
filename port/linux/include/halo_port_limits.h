@@ -82,7 +82,7 @@ Raise it with any change to what the machines send each other. */
 /* v59: earlier VIP clients reject rounds three through five. */
 /* v60: Bomb Run host-owned round state. */
 /* v61: VIP continues beyond five attempts to the selected escort target. */
-#define HALO_PORT_NETWORK_VERSION 64
+#define HALO_PORT_NETWORK_VERSION 65
 /* ... the advertisement's reserved bytes: the version (a little-endian word),
 then flags, then the game's kind (an OpenCE gametype's mode, and Hardcore:
 port/linux/game/game_modes.h's game_modes_kind), for the server browser */

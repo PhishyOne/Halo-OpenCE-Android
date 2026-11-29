@@ -99,7 +99,7 @@ void battle_royale_flight_reset(void)
 	flight.route.forward_y = flight.heading.j;
 	flight.definition = tag_loaded(VEHICLE_DEFINITION_TAG, "vehicles\\pelican\\pelican");
 	/* Asset-free native test maps can exercise player physics in log mode. */
-	if (!strcmp(config_string("debug.network_test"), "log")) {
+	if (*config_string("debug.network_test") && strcmp(config_string("debug.network_test"), "off")) {
 		input = config_string("debug.test_input");
 		flight.guide_fixture = !strcmp(input, "echo419-guide") || !strncmp(input, "echo419-guide:", 14);
 		flight.fixture_seed = !strncmp(input, "echo419-guide:", 14) ? (uint32_t)strtoul(input+14, NULL, 10) : 1u;
@@ -113,6 +113,8 @@ static void select_flight(struct structure_bsp const *bsp)
 	uint32_t seed;
 	flight.route.lower = (struct battle_royale_point){bsp->world_bounds.x0, bsp->world_bounds.y0, bsp->world_bounds.z0};
 	flight.route.upper = (struct battle_royale_point){bsp->world_bounds.x1, bsp->world_bounds.y1, bsp->world_bounds.z1};
+	/* New maps allow a 500 m flight; older imports stay below their real ceiling. */
+	flight.route.start.z = flight.route.end.z = MIN(BR_FLIGHT_ALTITUDE, bsp->world_bounds.z1 - 3.f);
 	/* Offline games can reuse the same map seed. Take fresh host-local entropy
 	   once per successful boarding, then isolate the entire manifest's draws. */
 	if (flight.fixture) {
@@ -189,7 +191,7 @@ static boolean board_roster(void)
 		b = biped_get(r->biped);
 		/* The multiplayer preset has equipped every entrant before boarding.
 		   Clear it once. Weapons picked up after the drop remain in inventory. */
-		if (flight.has_orchard && flight.definition != NONE) {
+		if (flight.has_orchard) {
 			unit_delete_inventory_weapons(r->biped);
 			csmemset(b->unit.grenade_counts, 0, sizeof(b->unit.grenade_counts));
 		}
@@ -230,6 +232,9 @@ void battle_royale_cabin_controls(long player, struct player_action *action)
 	struct rider *r;
 	boolean jump;
 	if (!flight.started || !flight.enabled)
+		return;
+	/* The host consumes Jump; clients must still send the original input. */
+	if (game_connection() == _game_connection_network_client)
 		return;
 	r = &flight.riders[DATUM_INDEX_TO_ABSOLUTE_INDEX(player)];
 	if (r->player != player)
@@ -295,23 +300,97 @@ boolean battle_royale_guided_velocity(long biped_index, real_vector2d *desired)
 		return FALSE;
 	b = biped_get(biped_index);
 	player = b->unit.player_index;
-	if (player == NONE)
+	if (player == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(player)>=HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 		return FALSE;
 	r = &flight.riders[DATUM_INDEX_TO_ABSOLUTE_INDEX(player)];
-	if (r->state != FALLING || !r->release_tick || r->player != player || r->biped != biped_index)
+	if (r->state != FALLING || r->player != player || r->biped != biped_index)
 		return FALSE;
+	if (game_connection()==_game_connection_network_client && !distributed_player_is_local(player)) {
+		desired->i=b->object.translational_velocity.i;
+		desired->j=b->object.translational_velocity.j;
+		return TRUE;
+	}
+	if (!r->release_tick) {
+		real_vector2d facing = {b->unit.aiming_vector.i, b->unit.aiming_vector.j};
+		real_vector2d stick = {b->unit.throttle.i, b->unit.throttle.j};
+		real strength;
+		if (!(normalize2d(&facing) > .001f)) {
+			facing.i = b->object.forward.i; facing.j = b->object.forward.j;
+			normalize2d(&facing);
+		}
+		strength = normalize2d(&stick);
+		scale_vector2d(&stick, MIN(1.f, strength) * BR_GLIDE_SPEED, &stick);
+		desired->i = facing.i * stick.i - facing.j * stick.j;
+		desired->j = facing.j * stick.i + facing.i * stick.j;
+		return TRUE;
+	}
 	dx = r->target.x - b->object.position.x;
 	dy = r->target.y - b->object.position.y;
 	distance = square_root(dx*dx + dy*dy);
-	scale = .22f / MAX(1.25f, distance);
+	scale = BR_GLIDE_SPEED / MAX(1.25f, distance);
 	desired->i = dx * scale;
 	desired->j = dy * scale;
 	return TRUE;
 }
 
+boolean battle_royale_drop_vertical(long biped_index, real *velocity)
+{
+	struct biped_datum *b = biped_get(biped_index);
+	long player = b->unit.player_index;
+	struct rider const *r;
+	if (!flight.enabled || !flight.started || player == NONE ||
+		DATUM_INDEX_TO_ABSOLUTE_INDEX(player)>=HALO_PORT_MAXIMUM_NETWORK_PLAYERS) return FALSE;
+	r = &flight.riders[DATUM_INDEX_TO_ABSOLUTE_INDEX(player)];
+	if (r->state != FALLING || r->player != player || r->biped != biped_index) return FALSE;
+	*velocity = br_drop_fall_velocity(*velocity,
+		!r->release_tick && TEST_FLAG(b->unit.control_flags, _unit_control_crouch_modifier_bit));
+	return TRUE;
+}
+
+int battle_royale_rider_state(long player)
+{
+	struct rider const *r;
+	if(player==NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(player)>=HALO_PORT_MAXIMUM_NETWORK_PLAYERS) return EMPTY;
+	r = &flight.riders[DATUM_INDEX_TO_ABSOLUTE_INDEX(player)];
+	return flight.enabled && r->player == player ? r->state : EMPTY;
+}
+
+void battle_royale_client_rider(long player, long biped, int state)
+{
+	struct rider *r;
+	struct biped_datum *b;
+	if (!flight.island_map || game_connection() != _game_connection_network_client || state < EMPTY || state > FALLING ||
+		player==NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(player)>=HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+		return;
+	r = &flight.riders[DATUM_INDEX_TO_ABSOLUTE_INDEX(player)];
+	b = biped_try_and_get(biped);
+	if (!b) return;
+	if (r->state && (r->player != player || r->biped != biped)) {
+		struct biped_datum *old = biped_try_and_get(r->biped);
+		if (old) restore_rider(r, old);
+		else r->state = EMPTY;
+	}
+	if (r->state == state && r->player == player && r->biped == biped) return;
+	if (r->state) restore_rider(r, b);
+	if (!state) return;
+	r->player = player; r->biped = biped; r->release_tick = 0;
+	r->had_safe_fall = TEST_FLAG(b->unit.flags, _unit_no_falling_damage_bit);
+	r->was_visible = !TEST_FLAG(b->object.flags, _object_invisible_bit);
+	r->had_collisions = !TEST_FLAG(b->object.flags, _object_no_collisions_bit);
+	r->state = (enum rider_state)state;
+	if(state==FALLING) SET_FLAG(b->biped.flags,_biped_airborne_bit,TRUE);
+	r->overflow = state == ABOARD && b->object.parent_object_index == NONE;
+	if (r->overflow) {
+		object_set_visibility(biped, FALSE);
+		SET_FLAG(b->object.flags, _object_no_collisions_bit, TRUE);
+	}
+	SET_FLAG(b->unit.flags, _unit_no_falling_damage_bit, TRUE);
+	flight.enabled = flight.started = TRUE;
+	platform_log("Echo 419: client seat %d insertion phase %d",(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(player),state);
+}
+
 static void steer(struct rider *r, struct biped_datum *b)
 {
-	real_vector3d aim = b->unit.aiming_vector;
 	if (!TEST_FLAG(b->biped.flags, _biped_airborne_bit)) {
 		if (r->release_tick)
 			platform_log("Echo 419: guided touchdown at %.3f %.3f %.3f", b->object.position.x,
@@ -320,16 +399,7 @@ static void steer(struct rider *r, struct biped_datum *b)
 		platform_log("Echo 419: landed at tick %d", flight.tick);
 		return;
 	}
-	/* World units per tick. Use the normal biped collision for roofs,
-	   terrain and obstacles; return all subsequent falls to normal rules. */
-	aim.k = 0;
-	if (!r->release_tick && normalize3d(&aim) > 0) {
-		real forward = b->unit.throttle.i * .22f;
-		real left = b->unit.throttle.j * .22f;
-		b->object.translational_velocity.i += .12f * (aim.i*forward - aim.j*left - b->object.translational_velocity.i);
-		b->object.translational_velocity.j += .12f * (aim.j*forward + aim.i*left - b->object.translational_velocity.j);
-	}
-	b->object.translational_velocity.k = MAX(-.52f, b->object.translational_velocity.k - .012f);
+	/* Airborne acceleration applies the suit controls before normal collision. */
 }
 
 void battle_royale_flight_tick(void)
@@ -338,6 +408,15 @@ void battle_royale_flight_tick(void)
 	real_point3d position;
 	real t;
 	int slot, active = 0;
+	if (game_connection() == _game_connection_network_client) {
+		/* Host unit states carry insertion phase. Never board or move its ship here. */
+		for (slot = 0; slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; ++slot) {
+			struct rider *r = &flight.riders[slot];
+			struct biped_datum *b = r->state ? biped_try_and_get(r->biped) : NULL;
+			if (b && r->state == FALLING) steer(r, b);
+		}
+		return;
+	}
 	if (flight.populate_pickups && global_structure_bsp_index_get() != NONE) {
 		flight.populate_pickups = FALSE;
 		battle_royale_populate_pickups(global_scenario_try_and_get());
@@ -355,7 +434,7 @@ void battle_royale_flight_tick(void)
 		cabin_notice(message);
 	}
 	if (flight.tick == BR_DROP_OPEN)
-		cabin_notice("Drop zone open. Press Jump to leave Echo 419.");
+		cabin_notice("Drop zone open. Jump to leave; steer with the stick, hold Crouch to dive.");
 	if (flight.poi_tick && flight.tick == flight.poi_tick) {
 		cabin_notice("Echo 419: Orchard Crossing in five seconds.");
 		platform_log("Echo 419: Orchard Crossing approach at tick %d", flight.tick);

@@ -34,7 +34,7 @@ static int reachable(const struct br_drop_route *route, struct battle_royale_poi
 	float y = route->start.y + (route->end.y-route->start.y)*t - aft*route->forward_y + side*route->forward_x;
 	float z = route->start.z + (route->end.z-route->start.z)*t - 1.5f;
 	float dx = target.x-x, dy = target.y-y;
-	float reach = (z-target.z)*(.22f/.52f) - 3.f;
+	float reach = br_drop_reach(z-target.z);
 	return tick >= BR_DROP_OPEN && tick < BR_LAST_JUMP && reach > 0 && dx*dx + dy*dy <= reach*reach;
 }
 

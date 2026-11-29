@@ -54,6 +54,8 @@ machine (their datum identifiers need not be).
 */
 
 #include "cseries.h"
+#include "battle_royale_island.h"
+#include "battle_royale_flight.h"
 #include "cseries/errors.h"
 #include "cache/cache_files.h"
 #include "devices/devices.h"
@@ -263,6 +265,8 @@ enum
 	/* (alive) camouflaged, and doubly so */
 	_distributed_unit_camouflaged_bit = 0,
 	_distributed_unit_super_camouflaged_bit,
+	_distributed_unit_royale_aboard_bit,
+	_distributed_unit_royale_falling_bit,
 };
 
 /* a unit state's parts on the wire: which of those that are not always
@@ -1713,6 +1717,10 @@ static void distributed_state_from_player(
 		real camouflage = unit->unit.active_camouflage;
 
 		state->unit_index = unit_index;
+		SET_FLAG(state->unit_flags,_distributed_unit_royale_aboard_bit,
+			battle_royale_rider_state(DATUM_INDEX_NEW(player_index,player->identifier))==1);
+		SET_FLAG(state->unit_flags,_distributed_unit_royale_falling_bit,
+			battle_royale_rider_state(DATUM_INDEX_NEW(player_index,player->identifier))==2);
 		SET_FLAG(state->flags, _distributed_unit_alive_bit, TRUE);
 		SET_FLAG(state->flags, _distributed_unit_placed_bit, unit->object.parent_object_index == NONE);
 		if (unit->object.parent_object_index != NONE && unit->unit.parent_seat_index != NONE)
@@ -2294,6 +2302,9 @@ static void distributed_on_foot_bound(
 	/* (so written that a tag's speed not a number is none) */
 	if (!(base_speed >= 0.0f))
 		base_speed = 0.0f;
+	/* Only a host-authorized initial drop gets suit speed prediction. */
+	if (player && battle_royale_rider_state(DATUM_INDEX_NEW(player_index,player->identifier))==2)
+		base_speed = MAX(base_speed,BR_GLIDE_SPEED*1.15f);
 	if (!(jump_speed >= 0.0f))
 		jump_speed = 0.0f;
 	if (!(crouch_rise >= 0.0f))
@@ -2572,6 +2583,9 @@ static void distributed_apply_predictions(
 			continue;
 		}
 		unit_index = distributed_living_unit(distributed_player(player_index));
+		/* The host's moving cabin owns even an overflow rider's position. */
+		if (unit_index!=NONE && battle_royale_rider_state(unit_get(unit_index)->unit.player_index)==1)
+			unit_index=NONE;
 		if (unit_index != NONE && object_get(unit_index)->object.parent_object_index != NONE)
 			unit_index = NONE;
 		if (distributed_accepted[player_index].valid && distributed_accepted[player_index].unit_index != unit_index)
@@ -2726,6 +2740,12 @@ static void distributed_handle_unit_state(
 			TEST_FLAG(state->unit_flags, _distributed_unit_super_camouflaged_bit));
 		unit->unit.active_camouflage = (real)state->active_camouflage / 255.0f;
 	}
+	if(TEST_FLAG(state->unit_flags,_distributed_unit_royale_falling_bit) &&
+		state->vehicle_index==NONE && object_get(unit_index)->object.parent_object_index!=NONE)
+		network_objects_set_seat(unit_index,NONE,NONE);
+	battle_royale_client_rider(player_index,unit_index,
+		TEST_FLAG(state->unit_flags,_distributed_unit_royale_falling_bit)?2:
+		TEST_FLAG(state->unit_flags,_distributed_unit_royale_aboard_bit)?1:0);
 	if (TEST_FLAG(state->flags, _distributed_unit_placed_bit) &&
 		object_get(unit_index)->object.parent_object_index == NONE)
 	{
@@ -3903,6 +3923,7 @@ void network_distributed_tick(
 			profile_scope(distributed_tick_send_structure_bsp_section, distributed_send_structure_bsp();)
 		}
 		profile_scope(distributed_tick_send_players_section, distributed_host_send_players();)
+		battle_royale_island_send();
 		profile_scope(distributed_tick_actors_host_tick_section, network_actors_host_tick();)
 		profile_scope(distributed_tick_coop_host_tick_section, network_coop_host_tick();)
 		profile_scope(distributed_tick_send_pickups_section, distributed_send_pickups();)
@@ -4858,6 +4879,7 @@ void network_distributed_handle_message(
 	case _distributed_message_chat_up:
 	case _distributed_message_chat_down: entry_size = network_chat_line_entry_size(); break;
 	case _distributed_message_chat_config: entry_size = network_chat_config_entry_size(); break;
+	case _distributed_message_royale_state: entry_size = sizeof(struct distributed_royale_state); break;
 	case _distributed_message_player_inputs: entry_size = sizeof(struct distributed_player_input); break;
 	case _distributed_message_relayed_actions: entry_size = DISTRIBUTED_RELAYED_ACTION_MINIMUM_SIZE; break;
 	case _distributed_message_game_state:
@@ -4967,6 +4989,10 @@ void network_distributed_handle_message(
 	case _distributed_message_player_prediction:
 		distributed_handle_predictions(machine_index, header.game_time, (byte const *)entries,
 			(byte const *)message + size, header.count);
+		break;
+	case _distributed_message_royale_state:
+		if(header.count==1 && size==sizeof(header)+sizeof(struct distributed_royale_state))
+			battle_royale_island_receive((const struct distributed_royale_state *)entries);
 		break;
 	case _distributed_message_unit_states:
 		distributed_handle_unit_states((byte const *)entries, (byte const *)message + size, header.count);

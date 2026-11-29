@@ -175,6 +175,8 @@ enum
     _distributed_message_group_identity = 104,
     _distributed_message_group_lock = 105,
     _distributed_message_group_receipt = 106,
+	/* Host-only Royale route and circle projection, five times per second. */
+	_distributed_message_royale_state = 107,
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
 };

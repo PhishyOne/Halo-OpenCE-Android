@@ -151,6 +151,7 @@ static void make_ground(struct structure_bsp *bsp)
     water->plane.d = ORCHARD_WATER_LEVEL;
     cluster->fog_reference = (short)0x8000;
     bsp->world_bounds.z0 = bsp->vehicle_floor = ORCHARD_BED_LEVEL;
+    bsp->world_bounds.z1 = bsp->vehicle_ceiling = ORCHARD_CEILING_LEVEL;
     memset(collision, 0, sizeof(*collision));
 #define COPY_GROUND(block, rows) memcpy(cache_bsp_block(&collision->block, NUMBEROF(rows), sizeof(rows[0])), rows, sizeof(rows))
     COPY_GROUND(bsp3d.planes, ground_planes);
@@ -195,9 +196,9 @@ static void crossroads_build(struct stage *stage)
 		flags[i++].position = (real_point3d){{0, 0, 0}};
 		/* Flight altitude and fallback endpoints. The host chooses a crossing at boarding. */
 		strcpy(flags[i].name, "echo419_entry");
-		flags[i++].position = (real_point3d){{-3900.f/3.048f, -1400.f/3.048f, 240.f/3.048f}};
+		flags[i++].position = (real_point3d){{-3900.f/3.048f, -1400.f/3.048f, 500.f/3.048f}};
 		strcpy(flags[i].name, "echo419_exit");
-		flags[i].position = (real_point3d){{3900.f/3.048f, 1400.f/3.048f, 240.f/3.048f}};
+		flags[i].position = (real_point3d){{3900.f/3.048f, 1400.f/3.048f, 500.f/3.048f}};
 	}
     prop_box_batch(stage, solid_shapes, NUMBEROF(solid_shapes), placed_boxes, NUMBEROF(placed_boxes));
 }
