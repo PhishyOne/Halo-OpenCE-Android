@@ -42,7 +42,10 @@ class MatchVideoTests(unittest.TestCase):
         self.assertIn('getBoolean("keep_full_match", false)', self.service)
 
     def test_limits_and_no_background_restart(self):
-        self.assertIn("MAX_RAW_BYTES = 512L * 1024 * 1024", self.service)
+        space = (JAVA / "RecordingSpace.java").read_text()
+        self.assertIn("MAX_RAW_BYTES = 512L * 1024 * 1024", space)
+        self.assertIn("RecordingSpace.inspect(reels, reels.getUsableSpace())", self.service)
+        self.assertIn("recorder.setMaxFileSize(space.maxBytes)", self.service)
         self.assertIn("finishCapture(false)", self.service)
         self.assertIn("if (projection == current) {", self.service)
         self.assertIn('RecordingLog.append(root,"projection_stopped_by_android","");stopSession();', self.service)

@@ -51,8 +51,6 @@ public final class HaloVideoCaptureService extends Service {
     private static final int BIT_RATE = 1_000_000;
     private static final int FRAME_RATE = 20;
     private static final int WIDTH = 640;
-    private static final long MIN_FREE = 500L * 1024 * 1024;
-    private static final long MAX_RAW_BYTES = 512L * 1024 * 1024;
     private static final long POLL_MS = 250;
 
     private MediaProjection projection;
@@ -251,21 +249,11 @@ public final class HaloVideoCaptureService extends Service {
         }
     }
 
-    private boolean hasRecordingSpace() {
-        if (reels.getUsableSpace() < MIN_FREE) return false;
-        File[] raw = reels.listFiles(file -> {
-            String name = file.getName();
-            return Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS) &&
-                (ReelSessionIndex.safeFileName(name) || (name.endsWith(".pending") &&
-                    ReelSessionIndex.safeFileName(name.substring(0, name.length() - 8))));
-        });
-        if (raw == null) return false;
-        long total = 0;
-        for (File file : raw) {
-            total += file.length();
-            if (total > MAX_RAW_BYTES - ReelSessionIndex.SOURCE_LIMIT) return false;
-        }
-        return true;
+    private RecordingSpace.Allowance recordingSpace() {
+        RecordingSpace.Allowance space = RecordingSpace.inspect(reels, reels.getUsableSpace());
+        RecordingLog.append(root,"recording_space","reason="+space.reason+" used_bytes="+space.usedBytes+
+            " free_bytes="+space.freeBytes+" max_bytes="+space.maxBytes);
+        return space;
     }
 
     private boolean visible() {
@@ -305,11 +293,9 @@ public final class HaloVideoCaptureService extends Service {
         if (!active && foreground && fresh && state.active &&
             !state.id.equals(attemptedMatch)) {
             attemptedMatch = state.id; // do not start repeatedly on a failed/capped match
-            if (!hasRecordingSpace()) {
-                RecordingLog.append(root,"storage_limit","free_bytes="+reels.getUsableSpace());
-                Log.w(TAG, "Match recording skipped; insufficient reserved video space");
-                updateNotification("Halo recording paused",
-                    "Storage limit reached. Delete old recordings in Profile.");
+            RecordingSpace.Allowance space = recordingSpace();
+            if (!space.allowed()) {
+                updateNotification("Halo recording paused", space.message());
             } else {
                 try { beginWithFallback(state); }
                 catch (Exception unavailable) {
@@ -342,6 +328,10 @@ public final class HaloVideoCaptureService extends Service {
     }
 
     private void beginRecording(MatchVideoState state) throws IOException {
+        // Recheck on each encoder attempt, including after a failed attempt
+        // retained a partial file. Never exceed the remaining video allowance.
+        RecordingSpace.Allowance space = recordingSpace();
+        if (!space.allowed()) throw new IOException(space.reason);
         long proposed = System.currentTimeMillis();
         completed = new File(reels, "session-" + proposed + ".mp4");
         pending = new File(reels, "session-" + proposed + ".mp4.pending");
@@ -358,7 +348,7 @@ public final class HaloVideoCaptureService extends Service {
         recorder.setVideoEncodingBitRate(BIT_RATE);
         recorder.setVideoFrameRate(FRAME_RATE);
         recorder.setMaxDuration(MAX_MINUTES * 60_000);
-        recorder.setMaxFileSize(ReelSessionIndex.SOURCE_LIMIT);
+        recorder.setMaxFileSize(space.maxBytes);
         recorder.setOutputFile(pending.getAbsolutePath());
         final MediaRecorder current = recorder;
         recorder.setOnInfoListener((source, what, extra) -> {
@@ -392,7 +382,9 @@ public final class HaloVideoCaptureService extends Service {
         active = true;lastHeartbeat=0;
         RecordingLog.append(root,"encoder_started","");
         updateNotification("Halo is recording a multiplayer match",
-            "Local silent video. Max 20 minutes / 160 MB per match.");
+            space.maxBytes < ReelSessionIndex.SOURCE_LIMIT
+                ? "Local silent video. Limited by the space left in Halo's video allowance."
+                : "Local silent video. Up to 20 minutes per match.");
         Log.i(TAG, "Recording actual multiplayer match " + activeMatch);
     }
 
