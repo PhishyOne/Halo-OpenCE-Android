@@ -202,8 +202,9 @@ void battle_royale_island_tick(void)
 			else if (island.storm.state == BR_CLOSING)
 				sprintf(msg, "Zone %d is closing.", island.storm.stage);
 			else strcpy(msg, "Final zone closed.");
-			network_chat_host_notice(msg);
+			/* The reliable broadcast already presents the notice on its host. */
 			if (game_connection()==_game_connection_network_server) distributed_send_notice(msg);
+			else network_chat_host_notice(msg);
 			platform_log("Halo Royale: %s At storm tick %d.", msg, island.elapsed);
 		}
 		if (game_connection()!=_game_connection_network_client && island.elapsed && island.elapsed % 30 == 0)
