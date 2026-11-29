@@ -138,6 +138,14 @@ final class CeResourceAudit {
         }
     }
 
+    static List<String> requiredResources(File file) throws IOException {
+        TagInfo map=mapInfo(file,file.getName());
+        List<String> result=new ArrayList<>();
+        for(int i=0;i<RESOURCES.length;i++)
+            if(!map.refs[i].isEmpty())result.add(RESOURCES[i]);
+        return result;
+    }
+
     /** Read only resource names and indexes, not the megabytes of textures
      * and sound samples. For bitmaps and locale the tag's address indexes
      * the resource list; sound resources are selected by path name. */

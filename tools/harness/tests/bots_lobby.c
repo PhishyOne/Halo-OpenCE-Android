@@ -417,19 +417,25 @@ int main(int argc, char **argv)
 		CHECK(server.game.player_count == 6, "four LAN bots have the wrong roster count");
 		return 0;
 	}
-	/* With two humans, cap even excessive requests to 16 LAN bots. */
-	CASE("lan-sixteen")
+	/* Grow the LAN roster in batches of eight, bounded by actual room. */
+	CASE("lan-batched")
 	{
+		int pass;
 		lobby(game_engine_slayer, 32);
 		player(0, 0);
 		player(1, 0);
 		local_game = FALSE;
 		system_link_wanted = 99;
+		for (pass = 1; pass <= 4; pass++)
+		{
+			long expected = pass < 4 ? pass * 8 : 30;
+			network_game_server_port_bots(&server);
+			CHECK(bots_in(&team0, &team1) == expected, "LAN roster did not grow by a bounded batch");
+			CHECK(server.game.player_count == expected + 2, "humans were displaced");
+		}
+		CHECK(bot_in(0) && bot_in(29), "last available LAN seat missing");
 		network_game_server_port_bots(&server);
-		CHECK(bots_in(&team0, &team1) == 16, "%ld LAN bots, not 16", bots_in(&team0, &team1));
-		CHECK(server.game.player_count == 18, "two humans + sixteen LAN bots != 18");
-		CHECK(bot_in(0) && bot_in(15), "LAN bot slots 112..127 not populated");
-		CHECK(sends == 1, "LAN bot roster was not sent");
+		CHECK(bots_in(&team0, &team1) == 30 && sends == 4, "full roster changed or overflowed");
 		return 0;
 	}
 	CASE("internet-never")

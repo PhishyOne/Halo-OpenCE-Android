@@ -1378,7 +1378,7 @@ public class LauncherActivity extends Activity {
         repairPanel.addView(pauseMaps, new LinearLayout.LayoutParams(-1, dp(40)));
         lanMapRepair = new LanMapRepair(this, dataRoot, shareMapsButton, repairHostButton,
             receiveMapsButton, pauseMaps, transferStatus,
-            () -> !repairBusy && gameProcessStatus() == 0,
+            () -> !repairBusy && gameProcessStatus() == 0 && (lobbyUi == null || !lobbyUi.preparingMaps()),
             this::setMapToolsBusy, this::auditStockCampaignMaps);
 
         customMapImportButton = new Button(this);
@@ -1887,6 +1887,11 @@ public class LauncherActivity extends Activity {
     private void runMapRepair(String initialStatus, RepairOperation operation) {
         if (repairBusy)
             return;
+        if (lobbyUi != null && lobbyUi.preparingMaps()) {
+            if (repairStatus != null) repairStatus.setText("Finish lobby map preparation first.");
+            if (customMapStatus != null) customMapStatus.setText("Finish lobby map preparation first.");
+            return;
+        }
         if (gameProcessStatus() != 0) {
             if (repairStatus != null)
                 repairStatus.setText("Close or force-stop Halo before repairing maps.");

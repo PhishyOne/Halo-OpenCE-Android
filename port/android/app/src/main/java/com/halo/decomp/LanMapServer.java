@@ -19,6 +19,10 @@ final class LanMapServer implements AutoCloseable {
     }
     synchronized String start(List<LanMapTransfer.Source> sources,
             List<LanCustomMapTransfer.Source> custom) throws IOException {
+        return start(sources,custom,Collections.emptyList());
+    }
+    synchronized String start(List<LanMapTransfer.Source> sources,
+            List<LanCustomMapTransfer.Source> custom,List<LobbyMapTransfer.Source> lobby) throws IOException {
         if (closed) throw new IOException("Map sharing stopped");
         deadlines.setRemoveOnCancelPolicy(true);
         List<String> addresses = new ArrayList<>();
@@ -34,7 +38,7 @@ final class LanMapServer implements AutoCloseable {
                 try {
                     ServerSocket listener = new ServerSocket(LanMapTransfer.PORT, 6, ip);
                     listeners.add(listener); addresses.add(ip.getHostAddress());
-                    Thread thread = new Thread(() -> accept(listener, ip.getAddress(), prefix, sources, custom), "Halo-map-listener");
+                    Thread thread = new Thread(() -> accept(listener, ip.getAddress(), prefix, sources, custom, lobby), "Halo-map-listener");
                     thread.setDaemon(true); thread.start();
                 } catch (IOException unavailable) { /* another eligible interface may work */ }
             }
@@ -42,7 +46,7 @@ final class LanMapServer implements AutoCloseable {
         if (addresses.isEmpty()) { close(); throw new IOException("Turn on your hotspot or join Wi-Fi, then try Share my maps again."); }
         return String.join(", ", addresses);
     }
-    private void accept(ServerSocket listener, byte[] local, int prefix, List<LanMapTransfer.Source> sources, List<LanCustomMapTransfer.Source> custom) {
+    private void accept(ServerSocket listener, byte[] local, int prefix, List<LanMapTransfer.Source> sources, List<LanCustomMapTransfer.Source> custom,List<LobbyMapTransfer.Source> lobby) {
         while (!closed) {
             Socket incoming = null;
             try {
@@ -61,7 +65,9 @@ final class LanMapServer implements AutoCloseable {
                             input.mark(4);
                             int magic = new DataInputStream(input).readInt();
                             input.reset();
-                            if (magic == LanCustomMapTransfer.MAGIC)
+                            if (magic == LobbyMapTransfer.MAGIC)
+                                LobbyMapTransfer.serve(input, connection.getOutputStream(), lobby);
+                            else if (magic == LanCustomMapTransfer.MAGIC)
                                 LanCustomMapTransfer.serve(input, connection.getOutputStream(), custom);
                             else
                                 LanMapTransfer.serve(input, connection.getOutputStream(), sources);

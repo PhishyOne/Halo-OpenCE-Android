@@ -22,10 +22,26 @@ final class NativeLobbyMatch {
         String id=custom?map.substring(3):map;
         File dir=new File(root,custom?"custom_maps":"maps");
         File file=new File(dir,id+".map");
-        if(root==null||Files.isSymbolicLink(dir.toPath())||Files.isSymbolicLink(file.toPath())||
+        if(root==null||Files.isSymbolicLink(dir.toPath()))
+            throw new IOException("Unsafe map folder");
+        if(custom&&!file.exists()){
+            String[] names=dir.list();
+            if(names!=null)for(String name:names)if(name.equalsIgnoreCase(id+".map")){
+                if(file.exists())throw new IOException("Ambiguous custom map filename");
+                file=new File(dir,name);
+            }
+        }
+        validateMapFile(file,map);
+    }
+
+    static void validateMapFile(File file,String map) throws IOException {
+        MatchWorkshop.checkedMap(map);
+        boolean custom=map.startsWith("ce:");
+        String id=custom?map.substring(3):map;
+        if(Files.isSymbolicLink(file.toPath())||
                 !file.isFile()||file.length()<=2048)
             throw new IOException("Missing "+id+". Use Tools to receive or repair the map.");
-        if(custom)CustomMapImporter.validate(file,file.getName());
+        if(custom)CustomMapImporter.validate(file,id+".map");
         byte[] header=new byte[2048];
         try(RandomAccessFile input=new RandomAccessFile(file,"r")){input.readFully(header);}
         int end=32;

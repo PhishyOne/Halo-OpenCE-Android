@@ -24,7 +24,8 @@ def generated(fault=None):
             seat = mutated(seat, original, replacement)
         else:
             action = mutated(action, original, replacement)
-    return (("under_test_seat.inc", seat), ("under_test_stop.inc", stop),
+    return (("bot_vehicle_driver_policy.h", read("port/linux/game/bot_vehicle_driver_policy.h")),
+            ("under_test_seat.inc", seat), ("under_test_stop.inc", stop),
             ("under_test_action.inc", action))
 
 
@@ -35,7 +36,7 @@ def test_vehicle_seat(case):
 
 
 @pytest.mark.parametrize("fault,case", [
-    (("seat", "if (TEST_FLAG(seat->flags, _unit_seat_driver_bit))", "if (FALSE)"),
+    (("seat", 'if (TEST_FLAG(seat->flags, _unit_seat_driver_bit) &&', 'if (FALSE &&'),
      "no-driver-control"),
     (("action", "tick->player->action_seat_index == bot->vehicle_seat_index",
       "tick->player->action_seat_index != bot->vehicle_seat_index"), "wrong-action"),

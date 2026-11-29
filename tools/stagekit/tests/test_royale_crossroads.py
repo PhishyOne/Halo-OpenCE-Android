@@ -43,7 +43,12 @@ def test_baked_mesh_matches_authored_sector(stagekit, tmp_path):
             surfaces += 6
             for point in tri:
                 xyz = struct.unpack_from('<3f', data, v)
-                assert xyz == pytest.approx([a/3.048 for a in point], abs=.0001)
+                # The generated C first rounds metre coordinates to five
+                # decimals and float32, then divides by a float32 unit scale.
+                def f32(value):
+                    return struct.unpack('<f', struct.pack('<f', value))[0]
+                expected = [f32(f32(float(f'{a:.5f}'))/f32(3.048)) for a in point]
+                assert xyz == tuple(expected)
                 v += 56
 
 
@@ -162,7 +167,9 @@ def test_echo419_manual_and_last_drop(stagekit, tmp_path):
         places = session.places()
         assert max(z for x, y, z in places) > 75
         assert any(15 < z < 65 for x, y, z in places)
-        assert abs(places[-1][2]) < .05 and session.deaths(0) == 0
+        from island_ground import elevation
+        x, y, z = places[-1]
+        assert abs(z-elevation(x*3.048,y*3.048)/3.048) < .05 and session.deaths(0) == 0
         # The regular move stick must influence the airborne biped after release.
         falling = [(x,y) for x,y,z in places if 5 < z < 74]
         assert max(x for x,y in falling)-min(x for x,y in falling) > 1

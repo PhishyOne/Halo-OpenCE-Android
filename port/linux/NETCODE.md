@@ -1356,3 +1356,23 @@ peers need version 63 so prediction and host hit validation use the same
 converted definitions. No map files or damage values are rewritten.
 Bomb Run audio derives once per round from existing planted/result states;
 it adds no network fields and does not let clients decide a winner.
+
+## Launcher map preparation (version 64)
+
+Version 64 requires the HLP7 launcher lobby. Before publishing a start ticket,
+the host freezes and validates the selected Quick Match map or every unique
+map in the selected playlist, including referenced CE resource maps. A scoped
+HLM1 catalog is served on the private, same-subnet map listener (TCP 5166);
+original multiplayer maps and CE maps have distinct identifiers. No arbitrary
+paths, saves, or unrelated levels are exposed. The native CE map-sharing
+protocol and manual map tools remain separate.
+
+Guests compare SHA-256 and size, download only missing files in resumable
+4 MiB ranges, validate headers and checksums, then install into private app
+storage before acknowledging the start ticket. Existing conflicting maps
+are preserved and reported. Map preparation runs independently of lobby
+heartbeats; an absent guest still expires after 20 seconds, while a live
+transfer has a one-hour total preparation limit and can resume on another
+Start. A playlist's later maps are prepared before its first match. The
+launcher keeps the screen awake during preparation and shows progress.
+All phones need this version for the preparation/acknowledgement agreement.

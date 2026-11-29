@@ -55,7 +55,8 @@ def test_admission_before_normalization():
     # a nonlethal host replay bypasses object_cause_damage and needs its own guard.
     source = read('source/objects/damage.c')
     cause = function(source, 'object_cause_damage')
-    assert cause.index('network_damage_deals(') < cause.index('return;') < cause.index('damage_data_validate_owner(damage);')
+    admission = cause.index('if (!network_damage_deals(')
+    assert admission < cause.index('return;', admission) < cause.index('damage_data_validate_owner(damage);')
     aftermath = function(source, 'object_damage_aftermath')
     assert aftermath.index('damage_data_validate_owner(damage);') < aftermath.index('game_statistics_record_damage(')
     assert 'object_damage_aftermath(' in function(source, 'damage_replay_aftermath')

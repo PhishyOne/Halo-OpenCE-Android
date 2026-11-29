@@ -28,11 +28,19 @@ final class LauncherLobbyUi implements AutoCloseable {
     private boolean returnCompleted;
     private String[] launchArgs;
     private boolean inGame, checkingHost;
-    private String checkingRound="";
+    private volatile String checkingRound="";
+    private String mapProgress="";
+    private long lastMapProgress;
+    private final java.util.concurrent.atomic.AtomicInteger mapOperations=new java.util.concurrent.atomic.AtomicInteger();
+    private boolean ownedScreenFlag;
     private final SharedPreferences prefs;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ExecutorService work=Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"Halo-lobby-client");t.setDaemon(true);return t;
+    });
+    // Map IO must never block the guest's lobby heartbeat or start acknowledgement.
+    private final ExecutorService maps=Executors.newSingleThreadExecutor(r->{
+        Thread t=new Thread(r,"Halo-lobby-maps");t.setDaemon(true);return t;
     });
     private LanLobbyTransport.Host host;
     private LanLobbyTransport.Client guest;
@@ -42,8 +50,10 @@ final class LauncherLobbyUi implements AutoCloseable {
     private TextView status;
     private android.widget.ProgressBar updateBar;
     private LanUpdateServer updateServer;
-    private int generation;
-    private boolean busy,closed,visible,connectionLost;
+    private LanMapServer mapServer;
+    private volatile int generation;
+    private volatile boolean closed;
+    private boolean busy,visible,connectionLost;
     private long lastContact;
     private Map<String,String> discovered=Collections.emptyMap();
     private int searchGeneration=-1;
@@ -225,6 +235,9 @@ final class LauncherLobbyUi implements AutoCloseable {
         boolean hosting=host!=null;
         body.addView(text(snapshot.lobbyName+"  /  "+(hosting?"HOST":"PLAYER"),14,HaloTheme.FOCUS_TEXT,true));
         status=text("",11,HaloTheme.MUTED,false);body.addView(status);
+        updateBar=new android.widget.ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
+        updateBar.setIndeterminate(true);updateBar.setVisibility(View.GONE);
+        body.addView(updateBar,new LinearLayout.LayoutParams(-1,dp(5)));
         summary=panel();roster=panel();
         LinearLayout panes=row();
         panes.addView(scrollPane(summary),new LinearLayout.LayoutParams(0,-1,1.15f));
@@ -262,7 +275,11 @@ final class LauncherLobbyUi implements AutoCloseable {
     }
     private void refreshStatus(){
         if(status==null||snapshot==null)return;
+        boolean preparing=preparingMaps()||(!snapshot.round.isEmpty()&&!snapshot.released);
+        if(updateBar!=null)updateBar.setVisibility(preparing?View.VISIBLE:View.GONE);
+        keepAwake(preparing);
         if(connectionLost){status.setText("Connection interrupted · waiting for host");return;}
+        if(preparingMaps()&&!mapProgress.isEmpty()){status.setText(mapProgress);return;}
         if(snapshot.secondsToNext>=0){
             status.setText("Next match in "+snapshot.secondsToNext+" s");return;
         }
@@ -368,25 +385,52 @@ final class LauncherLobbyUi implements AutoCloseable {
         if(!review.blocker.isEmpty()){startFailed(review.blocker);return;}
         if(!canOpen.getAsBoolean()){startFailed("Finish the current game or file operation first.");return;}
         final int g=generation;
-        checkingHost=true;
-        work.execute(()->{
+        checkingHost=true;mapProgress="Checking all match maps…";refreshStatus();
+        // Retire the previous round's immutable catalog before rebinding its port.
+        if(mapServer!=null){mapServer.close();mapServer=null;}
+        mapOperations.incrementAndGet();
+        maps.execute(()->{
+            LanMapServer opened=new LanMapServer();
             try{
                 NativeLobbyMatch.checkMap(dataRoot,review.entry.map);
                 NativeMatchRules.encode(review.entry.preset);
+                List<LobbyMapTransfer.Source> sources=LobbyMapTransfer.catalog(dataRoot,review.plan,
+                    message->mapProgress(g,"",message),()->closed||g!=generation);
+                opened.start(Collections.emptyList(),Collections.emptyList(),sources);
             }catch(IOException|RuntimeException failure){
-                ui.post(()->{if(closed||g!=generation)return;checkingHost=false;startFailed(failure.getMessage());});
+                opened.close();
+                ui.post(()->{if(closed||g!=generation)return;checkingHost=false;mapProgress="";refreshStatus();startFailed(failure.getMessage());});
                 return;
-            }
+            }finally{mapOperations.decrementAndGet();}
             ui.post(()->{
-                if(closed||g!=generation)return;
-                checkingHost=false;
+                if(closed||g!=generation){opened.close();return;}
+                checkingHost=false;mapProgress="";
                 try{
+                    if(!canOpen.getAsBoolean())throw new IllegalStateException("Finish the current game or file operation first.");
                     host.nativeInterface();
+                    mapServer=opened;
                     applySnapshot(host.model.beginStart(review,override,LanLobbyTransport.now()));
-                }catch(LobbyModel.StartNotReady warning){showStartWarning(warning.review);}
-                catch(IllegalArgumentException|IllegalStateException failed){startFailed(failed.getMessage());}
+                }catch(LobbyModel.StartNotReady warning){opened.close();mapServer=null;refreshStatus();showStartWarning(warning.review);}
+                catch(IllegalArgumentException|IllegalStateException failed){opened.close();mapServer=null;refreshStatus();startFailed(failed.getMessage());}
             });
         });
+    }
+    private void mapProgress(int g,String round,String message){
+        long now=System.nanoTime();
+        if(message.startsWith("Downloading ")&&now-lastMapProgress<100000000L)return;
+        lastMapProgress=now;
+        ui.post(()->{
+            if(closed||g!=generation||(!round.isEmpty()&&!round.equals(checkingRound)))return;
+            mapProgress=message;refreshStatus();
+        });
+    }
+    private void keepAwake(boolean value){
+        int flag=android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        if(value){
+            if((activity.getWindow().getAttributes().flags&flag)==0){
+                activity.getWindow().addFlags(flag);ownedScreenFlag=true;
+            }
+        }else if(ownedScreenFlag){activity.getWindow().clearFlags(flag);ownedScreenFlag=false;}
     }
     private void startFailed(String message){
         if(snapshot.secondsToNext>=0)pauseStart(message);
@@ -463,23 +507,34 @@ final class LauncherLobbyUi implements AutoCloseable {
         snapshot=next;
         if(phase)showSession();else refreshShared();
         if(next.round.isEmpty()){
-            preparedRound="";launchArgs=null;
+            checkingRound="";mapProgress="";preparedRound="";launchArgs=null;refreshStatus();
+            if(mapServer!=null&&!checkingHost){mapServer.close();mapServer=null;}
             if(!localFailure.isEmpty()){msg(localFailure);localFailure="";}
             return;
         }
         if(inGame||next.hostBack||next.round.equals(launchedRound))return;
         if(guest!=null&&!next.round.equals(preparedRound)){
             if(next.round.equals(checkingRound))return;
-            checkingRound=next.round;
+            checkingRound=next.round;mapProgress="Checking all match maps…";refreshStatus();
             final int g=generation;
-            work.execute(()->{
+            final LanLobbyTransport.Client client=guest;
+            mapOperations.incrementAndGet();
+            maps.execute(()->{
                 String problem="";
-                try{NativeLobbyMatch.checkMap(dataRoot,next.plan.entries.get(next.startIndex).map);}
+                try{
+                    LobbyMapTransfer.prepare(dataRoot,next.plan,LanMapTransfer.connect(client.address),
+                        message->mapProgress(g,next.round,message),
+                        ()->closed||g!=generation||!next.round.equals(checkingRound));
+                    NativeLobbyMatch.checkMap(dataRoot,next.plan.entries.get(next.startIndex).map);
+                }
                 catch(IOException|RuntimeException failure){problem=String.valueOf(failure.getMessage());}
+                finally{mapOperations.decrementAndGet();}
                 final String error=problem;
                 ui.post(()->{
                     if(closed||g!=generation||snapshot==null||!snapshot.round.equals(next.round))return;
-                    checkingRound="";
+                    checkingRound="";mapProgress="";refreshStatus();
+                    RecordingLog.append(dataRoot,error.isEmpty()?"lobby_maps_ready":"lobby_maps_failed",
+                        "entries="+next.plan.entries.size()+" reason="+error);
                     prepareLaunch(snapshot,error);
                     if(snapshot.released&&launchArgs==null){
                         leave(true,localFailure);return;
@@ -491,7 +546,7 @@ final class LauncherLobbyUi implements AutoCloseable {
         }
         if(!next.round.equals(preparedRound))prepareLaunch(next,"");
         if(next.released&&launchArgs!=null){
-            launchedRound=next.round;inGame=true;ui.removeCallbacks(tick);
+            launchedRound=next.round;inGame=true;keepAwake(false);ui.removeCallbacks(tick);
             try{launcher.start(launchArgs,host!=null);}
             catch(RuntimeException failure){
                 returned();msg("Could not open Halo: "+failure.getMessage());
@@ -574,6 +629,8 @@ final class LauncherLobbyUi implements AutoCloseable {
     void suspend(){openFinder=false;if(!inGame&&(snapshot!=null||busy))leave(false,"Lobby closed when launcher left foreground.");}
     private void leave(boolean notify,String message){
         generation++;checkingHost=false;checkingRound="";openFinder=false;discovered=Collections.emptyMap();ui.removeCallbacks(tick);busy=false;connectionLost=false;inGame=false;launchArgs=null;preparedRound=launchedRound=localFailure=returnRound="";
+        mapProgress="";keepAwake(false);
+        if(mapServer!=null){mapServer.close();mapServer=null;}
         if(updateServer!=null){updateServer.stop();updateServer=null;}
         if(host!=null){host.close();host=null;}
         LanLobbyTransport.Client old=guest;guest=null;
@@ -585,5 +642,6 @@ final class LauncherLobbyUi implements AutoCloseable {
     }
     boolean active(){return snapshot!=null||busy;}
     boolean hasSession(){return snapshot!=null;}
-    @Override public void close(){if(closed)return;closed=true;leave(false,"");work.shutdownNow();}
+    boolean preparingMaps(){return checkingHost||!checkingRound.isEmpty()||mapOperations.get()>0;}
+    @Override public void close(){if(closed)return;closed=true;leave(false,"");work.shutdownNow();maps.shutdownNow();}
 }

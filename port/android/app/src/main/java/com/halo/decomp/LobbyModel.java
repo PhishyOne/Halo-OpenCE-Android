@@ -9,6 +9,7 @@ import java.util.*;
 final class LobbyModel {
     static final int MAX_HUMANS=16, NO_TEAM=-1, RED=0, BLUE=1;
     static final long GUEST_EXPIRY_MS=20000, RETURN_TIMEOUT_MS=60000;
+    static final long MAP_PREPARE_TIMEOUT_MS=60L*60*1000;
     static final int INTERMISSION_SECONDS=5;
     // The original profile color indices and RGB swatches in player_profile.c.
     static final String[] COLORS={"White","Black","Red","Blue","Gray","Yellow","Green","Pink","Purple",
@@ -328,8 +329,8 @@ final class LobbyModel {
         if(guests.values().removeIf(g->now-g.seen>GUEST_EXPIRY_MS)){
             if(launch!=null||secondsToNext>=0)resetStart("A player disconnected before launch.",now);
             else {clearReady();changed();}
-        }else if(launch!=null&&now-prepareBegan>45000){
-            resetStart("Timed out checking the match on all phones.",now);
+        }else if(launch!=null&&now-prepareBegan>MAP_PREPARE_TIMEOUT_MS){
+            resetStart("Map preparation timed out. Start again to resume downloads.",now);
         }else if(secondsToNext>=0){
             int remaining=(int)Math.max(0,(nextAt-now+999)/1000);
             if(remaining!=secondsToNext){secondsToNext=remaining;changed();}

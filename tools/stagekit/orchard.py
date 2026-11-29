@@ -191,6 +191,8 @@ def countryside(scene):
             a, r = rng.uniform(0,2*math.pi),rng.uniform(8,70)
             x,y = cx+r*math.cos(a),cy+r*math.sin(a)
             if -320<x<1400 and -85<y<100: continue
+            # Keep bushes and grass clear of the entire 4x4 landing formation.
+            if any((x-X)**2+(y-Y)**2 < 8**2 for _,X,Y in LANDINGS): continue
             z=elevation(x,y)
             if n%3 == 0:
                 # A low asymmetric bush with a light crown and shaded flanks.
