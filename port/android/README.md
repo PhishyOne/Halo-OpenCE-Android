@@ -123,6 +123,22 @@ a player-chosen location outside Android/data, then restore it after a
 forced reinstall. See \`docs/campaign_saves_v27.md\`. Already-deleted
 campaign progress cannot be reconstructed without an earlier backup.
 
+### Multiplayer spectating and Highlands v3
+
+Eliminated players automatically follow a living player with the third-person
+camera. Jump cycles once per press; a dead or disconnected target is replaced.
+Team games show teammates only; free-for-all includes surviving bots. Respawning
+returns control to the player's own unit. When no eligible player remains, the
+screen waits for respawn or the next round. The Royale minimap follows the
+selected survivor.
+
+The distinct `east_millworks_v3` cache adds five populated outposts to the
+existing island settlements: 43 enterable buildings, four pillboxes, two trench
+systems, a buried depot with three exits, and 240 loot markers. Its sixteen
+standard CE visibility clusters preserve the 500 m insertion altitude and
+900 m collision ceiling. Every phone needs the v94 APK for spectator controls;
+import the v3 ZIP through the normal map importer and retain v2 as a fallback.
+
 ### Co-op spectator repair and session diagnostics
 
 If a client receives a live player-unit state from its co-op host but

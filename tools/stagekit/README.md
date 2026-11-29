@@ -61,3 +61,17 @@ Fidelity: a scenario stages the engine's logic, not the game's feel. When a fiel
 
 Linux only: the generator lays its tags out at the game's own (32-bit) addresses, and the runner gives each game its
 own loopback address (127.10.x.y). The game is logged once a game second, players only. Whatever needs the game's own maps is checked in the game.
+
+## Playable-cache spectator acceptance
+
+The minimal StageKit biped has no damage collision tag or falling-damage effect;
+`unit_kill` therefore cannot eliminate it. The optional LAN spectator test uses
+a locally built playable island and never uploads its assets:
+
+    HALO_SPECTATE_MAP=/absolute/path/east_millworks_v3.map python -m pytest -q tools/stagekit/tests/test_royale_spectate.py
+
+It kills the guest through the production damage path, cycles with regular Jump
+input, kills the selected bot, and compares the live camera with the next bot.
+The asset-free spectator harness checks team restrictions, disconnects, stale
+handles, empty rosters and respawn. Earthworks tests walk the compiled geometry
+and verify dry below-ground rooms, stair exits and unchanged collision volume.

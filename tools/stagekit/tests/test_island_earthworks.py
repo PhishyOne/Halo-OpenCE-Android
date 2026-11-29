@@ -28,3 +28,29 @@ def test_standing_walks_earthwork_exits(stagekit,tmp_path,name,start,yaw,seconds
     if name.startswith('depot'):
         assert any(point[2]*unit < -3.8 for point in places),(name,places)
         assert ' underwater ' not in session.log,session.tails()
+
+
+def test_collision_palette_preserves_solid_volume():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+    import orchard
+    scene=orchard.build()
+    shapes,packed=orchard.collision_palette(scene.solids)
+    assert len(shapes)<=100 and len(packed)<=2000
+    eps=.0001
+    def inside(inner,outer):
+        return all(inner[k]>=outer[k]-eps and inner[k]+inner[k+3]<=outer[k]+outer[k+3]+eps for k in range(3))
+    assert all(any(inside(box,original) for original in scene.solids) for box in packed)
+    # Every cell between the replacement boundaries must be filled: no gap
+    # between overlapping shorter pieces, including rotated thin walls.
+    for original in scene.solids:
+        pieces=[box for box in packed if inside(box,original)]
+        cuts=[sorted({original[k],original[k]+original[k+3],
+                      *(v for box in pieces for v in (box[k],box[k]+box[k+3]))}) for k in range(3)]
+        for x,X in zip(cuts[0],cuts[0][1:]):
+            for y,Y in zip(cuts[1],cuts[1][1:]):
+                for z,Z in zip(cuts[2],cuts[2][1:]):
+                    if min(X-x,Y-y,Z-z)<eps:continue
+                    point=((x+X)/2,(y+Y)/2,(z+Z)/2)
+                    assert any(all(box[k]-eps<=point[k]<=box[k]+box[k+3]+eps for k in range(3)) for box in pieces),original
