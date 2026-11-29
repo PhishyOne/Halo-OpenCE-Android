@@ -67,6 +67,8 @@ public final class HaloVideoCaptureService extends Service {
     private MatchVideoTimeline.Builder timeline;
     private long armedAt, captureStarted, lastProcessCheck, retryUntil, lastAssembly;
     private int capturedWidth, capturedHeight, densityDpi, emptyGameChecks;
+    private String lastGate="";
+    private long lastHeartbeat;
     private boolean armed, stopping, active, gameObserved, keepFull, visibilityBlocked;
     private boolean assemblyBusy, receiverRegistered;
     private final Runnable pollTask = this::poll;
@@ -75,6 +77,7 @@ public final class HaloVideoCaptureService extends Service {
             if (!armed || !MatchVideoState.VISIBILITY.equals(intent.getAction()) ||
                 !token.equals(intent.getStringExtra(MatchVideoState.TOKEN))) return;
             visibilityBlocked = !intent.getBooleanExtra("visible", false);
+            RecordingLog.append(root,"visibility_changed","visible="+!visibilityBlocked);
             if (visibilityBlocked && active) finishCapture(false);
             main.removeCallbacks(pollTask);
             poll();
@@ -83,6 +86,9 @@ public final class HaloVideoCaptureService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        root=getExternalFilesDir(null);
+        RecordingLog.append(root,"service_created","model="+Build.MANUFACTURER+" "+Build.MODEL+
+            " sdk="+Build.VERSION.SDK_INT+" app="+BuildConfig.VERSION_CODE);
         main = new Handler(Looper.getMainLooper());
         worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "Halo-local-reel-muxer"));
         IntentFilter filter = new IntentFilter(MatchVideoState.VISIBILITY);
@@ -93,8 +99,9 @@ public final class HaloVideoCaptureService extends Service {
     }
 
     @Override public int onStartCommand(Intent command, int flags, int startId) {
-        if (command == null) { stopSession(); return START_NOT_STICKY; }
+        if (command == null) { RecordingLog.append(root,"service_command_missing",""); stopSession(); return START_NOT_STICKY; }
         if (ACTION_STOP.equals(command.getAction())) {
+            RecordingLog.append(root,"stop_requested","");
             stopSession();
             return START_NOT_STICKY;
         }
@@ -107,6 +114,7 @@ public final class HaloVideoCaptureService extends Service {
         String nextToken = command.getStringExtra(MatchVideoState.TOKEN);
         if (resultCode != android.app.Activity.RESULT_OK || consent == null ||
             !MatchVideoState.id(nextToken)) {
+            RecordingLog.append(root,"consent_invalid","accepted="+(resultCode==android.app.Activity.RESULT_OK)+" data="+(consent!=null));
             if (!armed) stopSession();
             return START_NOT_STICKY;
         }
@@ -116,10 +124,12 @@ public final class HaloVideoCaptureService extends Service {
             // not reuse its projection token or abandon its active MP4.
             releaseProjection();
             token = nextToken;
+            RecordingLog.append(root,"foreground_service_start","");
             startForegroundCapture();
             armProjection(resultCode, consent);
             main.post(pollTask);
         } catch (Exception error) {
+            RecordingLog.failure(root,"capture_arm_failed",error);
             Log.e(TAG, "Screen recording unavailable; Halo continues normally", error);
             recordingStatus("Android could not start screen capture (" + error.getClass().getSimpleName() + ").");
             stopSession();
@@ -156,6 +166,7 @@ public final class HaloVideoCaptureService extends Service {
     }
 
     private void recordingStatus(String text) {
+        RecordingLog.append(root,"status",text);
         getSharedPreferences("reel_settings",MODE_PRIVATE).edit().putString("last_recording_status",text).apply();
     }
 
@@ -186,22 +197,28 @@ public final class HaloVideoCaptureService extends Service {
             .getBoolean("keep_full_match", false);
         MediaProjectionManager projectionManager =
             (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        RecordingLog.append(root,"projection_requested","width="+capturedWidth+" height="+capturedHeight+" keep_full="+keepFull);
         projection = projectionManager.getMediaProjection(permissionCode, consent);
         if (projection == null) throw new IOException("Screen capture permission unavailable");
         final MediaProjection current = projection;
         projectionCallback = new MediaProjection.Callback() {
             @Override public void onStop() {
-                if (projection == current) stopSession();
+                if (projection == current) {
+                    RecordingLog.append(root,"projection_stopped_by_android","");stopSession();
+                }
             }
         };
         projection.registerCallback(projectionCallback, main);
         // Exactly one createVirtualDisplay call for each fresh consent.
         // The documented null surface leaves capture idle until a match.
+        RecordingLog.append(root,"virtual_display_creating","");
         virtualDisplay = projection.createVirtualDisplay("Halo Gameplay",
             capturedWidth, capturedHeight, densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             null, null, main);
         if (virtualDisplay == null) throw new IOException("Cannot create video display");
+        RecordingLog.append(root,"virtual_display_ready","");
+        lastGate="";lastHeartbeat=0;
         armedAt = SystemClock.uptimeMillis();
         armed = true;
         recordingStatus("Recording armed. Waiting for the first multiplayer frames.");
@@ -260,11 +277,20 @@ public final class HaloVideoCaptureService extends Service {
         long now = SystemClock.uptimeMillis();
         if (now - lastProcessCheck >= 5000 || lastProcessCheck == 0) {
             lastProcessCheck = now;
-            if (!checkGameActivity(now)) { stopSession(); return; }
+            if (!checkGameActivity(now)) {
+                RecordingLog.append(root,"game_process_missing","");stopSession(); return;
+            }
         }
         MatchVideoState state = MatchVideoState.read(root);
         boolean fresh = state != null && state.fresh(token, now, armedAt);
         boolean foreground = visible();
+        String gate="foreground="+foreground+" state_present="+(state!=null)+" fresh="+fresh+
+            " match_active="+(state!=null&&state.active);
+        if(!gate.equals(lastGate)){RecordingLog.append(root,"capture_gate",gate);lastGate=gate;}
+        if(active&&(lastHeartbeat==0||now-lastHeartbeat>=10000)) {
+            RecordingLog.append(root,"capture_progress","elapsed_ms="+(now-captureStarted)+
+                " bytes="+(pending==null?0:pending.length()));lastHeartbeat=now;
+        }
         if (active) {
             if (fresh && activeMatch.equals(state.id)) {
                 timeline.observe(state);
@@ -280,12 +306,14 @@ public final class HaloVideoCaptureService extends Service {
             !state.id.equals(attemptedMatch)) {
             attemptedMatch = state.id; // do not start repeatedly on a failed/capped match
             if (!hasRecordingSpace()) {
+                RecordingLog.append(root,"storage_limit","free_bytes="+reels.getUsableSpace());
                 Log.w(TAG, "Match recording skipped; insufficient reserved video space");
                 updateNotification("Halo recording paused",
                     "Storage limit reached. Delete old recordings in Profile.");
             } else {
                 try { beginWithFallback(state); }
                 catch (Exception unavailable) {
+                    RecordingLog.failure(root,"encoder_start_failed",unavailable);
                     Log.e(TAG, "Could not start this match recording", unavailable);
                     finishCapture(false);
                     updateNotification("Halo recording unavailable",
@@ -302,10 +330,12 @@ public final class HaloVideoCaptureService extends Service {
         try {
             beginRecording(state);
         } catch (IOException | RuntimeException first) {
+            RecordingLog.failure(root,"encoder_first_attempt_failed",first);
             if (!visible() || capturedWidth <= 480) throw first;
             finishCapture(false);
             capturedHeight=Math.max(240,16*Math.round((capturedHeight*480f/capturedWidth)/16f));
             capturedWidth=480;
+            RecordingLog.append(root,"encoder_fallback","width="+capturedWidth+" height="+capturedHeight);
             virtualDisplay.resize(capturedWidth,capturedHeight,densityDpi);
             beginRecording(state);
         }
@@ -334,11 +364,18 @@ public final class HaloVideoCaptureService extends Service {
         recorder.setOnInfoListener((source, what, extra) -> {
             if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
                 what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED)
-                main.post(() -> { if (recorder == current) finishCapture(false); });
+                main.post(() -> { if (recorder == current) {
+                    RecordingLog.append(root,"encoder_limit","what="+what+" extra="+extra);finishCapture(false);
+                } });
         });
         recorder.setOnErrorListener((source, what, extra) ->
-            main.post(() -> { if (recorder == current) finishCapture(false); }));
+            main.post(() -> { if (recorder == current) {
+                RecordingLog.append(root,"encoder_error","what="+what+" extra="+extra);finishCapture(false);
+            } }));
+        RecordingLog.append(root,"encoder_preparing","width="+capturedWidth+" height="+capturedHeight+
+            " fps="+FRAME_RATE+" bitrate="+BIT_RATE);
         recorder.prepare();
+        RecordingLog.append(root,"encoder_prepared","");
         MatchVideoState latest = MatchVideoState.read(root);
         long now = SystemClock.uptimeMillis();
         if (!armed || !visible() || latest == null || !latest.active ||
@@ -352,7 +389,8 @@ public final class HaloVideoCaptureService extends Service {
         timeline = new MatchVideoTimeline.Builder(activeMatch, keepFull, captureStarted);
         timeline.observe(state);
         timeline.observe(latest);
-        active = true;
+        active = true;lastHeartbeat=0;
+        RecordingLog.append(root,"encoder_started","");
         updateNotification("Halo is recording a multiplayer match",
             "Local silent video. Max 20 minutes / 160 MB per match.");
         Log.i(TAG, "Recording actual multiplayer match " + activeMatch);
@@ -400,6 +438,7 @@ public final class HaloVideoCaptureService extends Service {
 
     private void finishCapture(boolean normal) {
         if (recorder == null && pending == null) return;
+        RecordingLog.append(root,"capture_finishing","normal="+normal+" active="+active);
         boolean wasActive = active;
         long elapsed = wasActive ? SystemClock.uptimeMillis() - captureStarted : 0;
         active = false;
@@ -412,6 +451,7 @@ public final class HaloVideoCaptureService extends Service {
             if (recorder != null && wasActive) {
                 try { recorder.stop(); finalized = true; }
                 catch (RuntimeException incomplete) {
+                    RecordingLog.failure(root,"encoder_finalize_failed",incomplete);
                     Log.w(TAG, "Could not finalize full match; keeping file", incomplete);
                 }
             }
@@ -434,15 +474,18 @@ public final class HaloVideoCaptureService extends Service {
         if (source != null && output != null && source.isFile() && !output.exists()) {
             try {
                 Files.move(source.toPath(), output.toPath());
+                RecordingLog.append(root,"capture_retained","finalized="+finalized+" bytes="+output.length());
                 recordingStatus(finalized ? "Match video saved. Open Highlights to see available clips." :
                     "Android stopped the encoder before the video could be finalized.");
                 if (finalized && output.length() >= 2048 &&
                     output.length() <= ReelSessionIndex.SOURCE_LIMIT && finished != null) {
                     long duration = videoDuration(output);
                     boolean trustworthy = normal && Math.abs(duration - elapsed) <= 2000;
+                    RecordingLog.append(root,"capture_duration","media_ms="+duration+" elapsed_ms="+elapsed+" trusted="+trustworthy);
                     finished.finish(output, duration, trustworthy).write(output);
                 }
             } catch (IOException | RuntimeException invalid) {
+                RecordingLog.failure(root,"capture_metadata_failed",invalid);
                 Log.w(TAG, "Original kept; match metadata or validation failed", invalid);
             }
         }
@@ -463,8 +506,10 @@ public final class HaloVideoCaptureService extends Service {
         worker.execute(() -> {
             try {
                 int count = ReelLibrary.assemble(data);
+                RecordingLog.append(data,"highlights_processed","created="+count);
                 if (count > 0) Log.i(TAG, "Rendered " + count + " new local video reels");
-            } finally { main.post(() -> assemblyBusy = false); }
+            } catch(RuntimeException failure) {RecordingLog.failure(data,"highlights_failed",failure);}
+            finally { main.post(() -> assemblyBusy = false); }
         });
     }
 
@@ -491,6 +536,7 @@ public final class HaloVideoCaptureService extends Service {
     private void stopSession() {
         if (stopping) return;
         stopping = true;
+        RecordingLog.append(root,"session_stopping","");
         releaseProjection();
         requestAssembly(true);
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -498,6 +544,7 @@ public final class HaloVideoCaptureService extends Service {
     }
 
     @Override public void onDestroy() {
+        RecordingLog.append(root,"service_destroyed","");
         if (!stopping) {
             stopping = true;
             releaseProjection();

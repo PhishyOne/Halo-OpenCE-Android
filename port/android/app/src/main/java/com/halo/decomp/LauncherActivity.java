@@ -284,6 +284,8 @@ public class LauncherActivity extends Activity {
         // This does not enable network gameplay or public sharing.
         intent.putExtra(HaloActivity.LAN_BOARD_HOST,
             LanShareSettings.career(this));
+        RecordingLog.append(dataRoot,"game_launch","recording_enabled="+
+            getSharedPreferences("reel_settings",MODE_PRIVATE).getBoolean("record_opt_in",false));
         if (getSharedPreferences("reel_settings", MODE_PRIVATE)
                 .getBoolean("record_opt_in", false)) {
             android.media.projection.MediaProjectionManager projection =
@@ -299,9 +301,11 @@ public class LauncherActivity extends Activity {
                             android.media.projection.MediaProjectionConfig
                                 .createConfigForDefaultDisplay())
                         : projection.createScreenCaptureIntent();
+                    RecordingLog.append(dataRoot,"consent_prompt","");
                     startActivityForResult(request, PICK_REEL_CONSENT);
                     return;
                 } catch (RuntimeException refused) {
+                    RecordingLog.failure(dataRoot,"consent_prompt_failed",refused);
                     pendingVideoLaunch = null;
                     HaloNotice.makeText(this,
                         "Screen recording unavailable. Starting Halo normally.",
@@ -2410,6 +2414,7 @@ public class LauncherActivity extends Activity {
             lobbyGameStarted = false;
             // The native game can exit its process before Activity.onDestroy runs.
             stopService(new Intent(this, HaloVideoCaptureService.class));
+            RecordingLog.append(dataRoot,"lobby_game_returned","");
             lobbyUi.returned();
         } else {
             getWindow().getDecorView().postDelayed(this::resumeLobbyAfterGame, 750);
@@ -2504,6 +2509,7 @@ public class LauncherActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PLAY_LOBBY_MATCH) {
+            RecordingLog.append(dataRoot,"lobby_activity_result","game_process="+gameProcessStatus());
             lobbyActivityReturned = true;
             resumeLobbyAfterGame();
             return;
@@ -2521,8 +2527,10 @@ public class LauncherActivity extends Activity {
                     .putExtra(HaloVideoCaptureService.EXTRA_CONSENT_CODE, resultCode)
                     .putExtra(HaloVideoCaptureService.EXTRA_CONSENT_DATA, data);
                 try {
+                    RecordingLog.append(dataRoot,"consent_granted","");
                     startForegroundService(recording);
                 } catch (RuntimeException unavailable) {
+                    RecordingLog.failure(dataRoot,"recording_service_failed",unavailable);
                     game.removeExtra(MatchVideoState.TOKEN);
                     HaloNotice.makeText(this,
                         "Recording unavailable. Halo will still launch.",
@@ -2531,6 +2539,7 @@ public class LauncherActivity extends Activity {
             } else {
                 getSharedPreferences("reel_settings",MODE_PRIVATE).edit().putString("last_recording_status",
                     "Android screen capture permission was declined for the last game.").apply();
+                RecordingLog.append(dataRoot,"consent_declined","");
                 HaloNotice.makeText(this,
                     "Recording skipped; Halo starts normally.",
                     HaloNotice.LENGTH_SHORT).show();

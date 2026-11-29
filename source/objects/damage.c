@@ -113,6 +113,7 @@ symbols in this file:
 #include "game/game_allegiance.h"
 #include "game/game_engine.h"
 #include "vip.h"
+#include "bomb.h" /* port: Bomb Run round rules */
 #include "game/game_globals.h"
 #include "game/game_statistics_internal.h"
 #include "game/players.h"
@@ -1461,12 +1462,12 @@ void object_cause_damage(
 	/* Suppress offensive damage from the unarmed VIP, including delayed
      * client reports. During round reset only no-statistics scripted
      * deaths may affect players. Clients still take host replication. */
-	if (vip_enabled() && !network_game_distributed_client() &&
+	if ((vip_enabled() || bomb_enabled()) && !network_game_distributed_client() &&
 		!TEST_FLAG(damage->flags, _damage_no_statistics_bit))
 	{
 		struct unit_datum *victim = unit_try_and_get(object_index);
 		if (vip_player_is_vip(damage->owner_player_index) ||
-			(vip_staging() && victim && victim->unit.player_index != NONE))
+			((vip_staging() || bomb_staging()) && victim && victim->unit.player_index != NONE))
 			return;
 	}
 

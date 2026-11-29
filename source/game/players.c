@@ -249,6 +249,7 @@ symbols in this file:
 #include "game/game_globals.h"
 #include "game_engine.h"
 #include "vip.h"
+#include "bomb.h" /* port: Bomb Run round rules */
 #include "input.h"
 #include "interface/hud.h"
 #include "interface/hud_messaging.h"
@@ -4302,7 +4303,7 @@ static void player_examine_nearby_item(
 	struct equipment_definition *current_equipment_definition;
 	long current_equipment_index;
 
-	if (vip_staging() || vip_player_is_vip(player_index)) return;
+	if (vip_staging() || bomb_staging() || vip_player_is_vip(player_index)) return;
 	player = player_get(player_index);
 	unit = unit_get(player->unit_index);
 	item = item_get(item_index);
@@ -4525,7 +4526,7 @@ static void player_handle_powerup_equipment(
 	short duration;
 	long powerup_index;
 
-	if (vip_staging() || vip_player_is_vip(player_index))
+	if (vip_staging() || bomb_staging() || vip_player_is_vip(player_index))
 		return;
 	player = player_get(player_index);
 	equipment = equipment_get(equipment_index);
@@ -5001,15 +5002,25 @@ void players_update_before_game(
 				unit = unit_get(player->unit_index);
 				if (!players_globals->input_disabled)
 				{
-					if (vip_staging())
+					if (vip_staging() || bomb_staging())
                     {
 						action->control_flags = 0;
                         action->primary_trigger = 0.0f;
+                        /* port: keep Bomb Run teams at their spawn during staging. */
+                        if (bomb_staging()) action->throttle.i = action->throttle.j = 0.0f;
                     }
 					else if (vip_player_is_vip(iterator.datum_index))
                     {
 						action->control_flags &= ~(UNIT_CONTROL_GUNNER_MASK | FLAG(_unit_control_use_equipment_bit));
                         action->primary_trigger = 0.0f;
+                    }
+                    /* port: hold Action while stationary to plant or defuse.
+                     * Suppress ordinary weapon actions while interacting. */
+                    if (bomb_player_action(iterator.datum_index, action))
+                    {
+                        action->control_flags = 0;
+                        action->primary_trigger = 0.0f;
+                        action->throttle.i = action->throttle.j = 0.0f;
                     }
 					/* port: read Jump before a vehicle seat interprets the controls */
 					battle_royale_cabin_controls(iterator.datum_index, action);

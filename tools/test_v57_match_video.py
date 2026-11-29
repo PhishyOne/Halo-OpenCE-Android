@@ -44,7 +44,8 @@ class MatchVideoTests(unittest.TestCase):
     def test_limits_and_no_background_restart(self):
         self.assertIn("MAX_RAW_BYTES = 512L * 1024 * 1024", self.service)
         self.assertIn("finishCapture(false)", self.service)
-        self.assertIn("if (projection == current) stopSession()", self.service)
+        self.assertIn("if (projection == current) {", self.service)
+        self.assertIn('RecordingLog.append(root,"projection_stopped_by_android","");stopSession();', self.service)
         self.assertIn("MatchVideoState.foreground(root, token)", self.service)
 
     def test_cleanup_requires_fresh_verified_reel(self):

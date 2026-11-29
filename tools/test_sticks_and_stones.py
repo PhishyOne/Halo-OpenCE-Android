@@ -30,7 +30,7 @@ class SticksAndStonesTest(unittest.TestCase):
             "game_modes_no_motion_sensor","game_modes_sticks_and_stones_rules",
             "game_modes_sticks_and_stones","game_modes_sticks_and_stones_active",
             "game_modes_gametype","game_modes_gametype_count","game_modes_gametype_name",
-            "game_modes_gametype_by_name"))
+            "game_modes_gametype_by_name","game_modes_variant_mode"))
         # Exercise the real weapon permission function; its ordinary callback
         # remains effective outside the new rules.
         code+="\n"+function((ROOT/"source/game/game_engine.c").read_text(),"game_engine_allow_pick_up")

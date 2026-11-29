@@ -10,7 +10,7 @@ public final class MatchWorkshopTest {
     static void reject(Runnable r){try{r.run();}catch(IllegalArgumentException expected){checks++;return;}throw new AssertionError("Invalid accepted");}
     public static void main(String[] args)throws Exception{
         check(MatchWorkshop.BASE_IDS.length==MatchWorkshop.BASE_LABELS.length,"mode labels");
-        check(MatchWorkshop.BASE_IDS.length==35,"standard and OpenCE presets");
+        check(MatchWorkshop.BASE_IDS.length==36,"standard and OpenCE presets");
         check(!MatchWorkshop.Preset.standard("king_pro").teams(),"King Pro FFA");
         check(MatchWorkshop.family("stalker")==MatchWorkshop.Family.ODDBALL,"Stalker oddball");
         Set<String> keys=new HashSet<>();

@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
  */
 final class HaloDiagnostics {
     private static final int MAX_LOG_TAIL = 160 * 1024;
+    private static final int MAX_LOG_EXPORT_BYTES = 10 * 1024;
     private static final int MAX_REPORTED_LINES = 160;
     private static final int MAX_LINE = 250;
     private static final int MAX_FILE_NAMES = 48;
@@ -80,7 +81,13 @@ final class HaloDiagnostics {
         if (relevant.size() > MAX_REPORTED_LINES)
             relevant = new ArrayList<>(relevant.subList(
                 relevant.size() - MAX_REPORTED_LINES, relevant.size()));
-        return relevant;
+        int bytes=0,start=relevant.size();
+        while(start>0) {
+            int size=relevant.get(start-1).getBytes(StandardCharsets.UTF_8).length+1;
+            if(bytes+size>MAX_LOG_EXPORT_BYTES)break;
+            bytes+=size;start--;
+        }
+        return new ArrayList<>(relevant.subList(start,relevant.size()));
     }
 
     static void write(File root, OutputStream output) throws IOException {
@@ -177,6 +184,8 @@ final class HaloDiagnostics {
         } else {
             report.append("(No LAN sharing status; host may never have started a share session.)\n");
         }
+        report.append("\n## Recording event history\n");
+        report.append(RecordingLog.report(root));
         report.append("\nNo config.toml, credentials, or map contents included.\n");
         byte[] bytes = report.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 128 * 1024)

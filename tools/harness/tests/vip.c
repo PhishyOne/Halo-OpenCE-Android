@@ -65,7 +65,7 @@ struct unit_seat { unsigned int flags; };
 struct unit_definition { struct { struct tag_block seats; } unit; };
 struct object_iterator { int pos; long index; };
 struct game_variant {
-    struct { long lives; int odd_man_out; unsigned int flags; } universal_variant;
+    struct { long lives,score_to_win; int odd_man_out; unsigned int flags; } universal_variant;
     struct { struct { int kill_in_order; } slayer; } game_engine_variant;
 };
 struct game_engine {
@@ -179,6 +179,7 @@ static void setup(int number) {
         spawns[i].team_index=i%2;spawns[i].game_types[0]=game_engine_ctf;
         arm(i);
     }
+    variant.universal_variant.score_to_win=VIP_WINS;
     slayer.initialize_for_new_map=base_init;slayer.allow_pick_up=normal_pickup;
     CHECK(vip_engine_get(&slayer)->initialize_for_new_map());
     CHECK(base_inits==1&&state.phase==VIP_WAITING&&vip_staging());
@@ -212,12 +213,12 @@ int main(void) {
     CHECK(units[0].object.shield_vitality==.4f&&units[0].unit.grenade_counts[1]==0);
     CHECK(vip_write_network_state((byte*)&first,sizeof(first))==44);
     CHECK(vip_write_network_state((byte*)&first,43)==0);
-    CHECK(vip_state_valid(&first,0,0,128));
-    CHECK(!vip_state_valid(&first,1,0,128));
-    bad=first;bad.vip_slot=128;CHECK(!vip_state_valid(&bad,0,0,128));
-    bad=first;bad.vip_identity=0;CHECK(!vip_state_valid(&bad,0,0,128));
-    bad=first;bad.score[0]=2;CHECK(!vip_state_valid(&bad,0,0,128));
-    bad=first;bad.escort_team=1;CHECK(!vip_state_valid(&bad,0,0,128));
+    CHECK(vip_state_valid(&first,0,0,128,VIP_WINS));
+    CHECK(!vip_state_valid(&first,1,0,128,VIP_WINS));
+    bad=first;bad.vip_slot=128;CHECK(!vip_state_valid(&bad,0,0,128,VIP_WINS));
+    bad=first;bad.vip_identity=0;CHECK(!vip_state_valid(&bad,0,0,128,VIP_WINS));
+    bad=first;bad.score[0]=2;CHECK(!vip_state_valid(&bad,0,0,128,VIP_WINS));
+    bad=first;bad.escort_team=1;CHECK(!vip_state_valid(&bad,0,0,128,VIP_WINS));
     /* Extraction is a real 3D zone, not just the XY coordinate. */
     units[0].object.position=flags[1].position;units[0].object.position.z=3.0f;advance(93);
     CHECK(state.phase==VIP_ACTIVE);
@@ -248,7 +249,7 @@ int main(void) {
     CHECK(engine.did_player_win(player_ids[0])==TRUE&&engine.did_player_win(player_ids[1])==FALSE);
     CHECK(engine.get_player_score(player_ids[0],_get_score_team)==3);
     CHECK(vip_write_network_state((byte*)&later,sizeof(later))==44);
-    CHECK(vip_state_valid(&later,0,first.revision,128));
+    CHECK(vip_state_valid(&later,0,first.revision,128,VIP_WINS));
     /* Client cannot score locally, accepts only the host's valid state. */
     setup(0);client=1;
     CHECK(vip_read_network_state((byte*)&first,sizeof(first),TRUE));
@@ -267,8 +268,8 @@ int main(void) {
     CHECK(state.phase==VIP_INTERMISSION&&state.score[0]==0&&state.score[1]==0);
     setup(0);start_first();advance(91+VIP_ROUND_TICKS);
     CHECK(state.phase==VIP_INTERMISSION&&state.reason==VIP_TIMEOUT&&state.score[0]==0&&state.score[1]==0);
-    bad=state;bad.score[0]=1;CHECK(!vip_state_valid(&bad,0,0,128));
-    bad=state;bad.score[1]=1;CHECK(!vip_state_valid(&bad,0,0,128));
+    bad=state;bad.score[0]=1;CHECK(!vip_state_valid(&bad,0,0,128,VIP_WINS));
+    bad=state;bad.score[1]=1;CHECK(!vip_state_valid(&bad,0,0,128,VIP_WINS));
     setup(0);start_first();players[1].quit_out_of_game=players[3].quit_out_of_game=1;advance(100);
     CHECK(state.reason==VIP_DEFENDERS_LEFT&&state.score[0]==0&&state.score[1]==0);
     setup(0);map_bad=1;advance(1);
@@ -289,27 +290,66 @@ int main(void) {
         struct distributed_vip_state series={0};
         int expected[2]={0,0}, encoded=outcomes;
         series.game_number=game;series.escort_team=game;series.vip_slot=-1;
-        for(int round=0;round<VIP_ROUNDS;round++){
+        for(int round=0;round<5;round++){
             int reason=VIP_EXTRACTED+(encoded&3);encoded>>=2;
             CHECK(series.round_index==round&&series.escort_team==((game+round)&1));
-            CHECK(vip_state_valid(&series,game,0,128));
+            CHECK(vip_state_valid(&series,game,0,128,VIP_WINS));
             CHECK(vip_start_round(&series,round,0,1));
             if(reason==VIP_EXTRACTED)expected[series.escort_team]++;
-            CHECK(vip_end_round(&series,round,reason));
+            CHECK(vip_end_round(&series,round,reason,VIP_WINS));
             CHECK(series.score[0]==expected[0]&&series.score[1]==expected[1]);
-            CHECK(vip_state_valid(&series,game,0,128));
-            CHECK(!vip_end_round(&series,round,reason)); /* duplicate callbacks cannot score */
-            if(round==VIP_ROUNDS-1){
-                CHECK(series.phase==VIP_FINISHED&&!vip_next_round(&series,round));
+            CHECK(vip_state_valid(&series,game,0,128,VIP_WINS));
+            CHECK(!vip_end_round(&series,round,reason,VIP_WINS)); /* duplicate callbacks cannot score */
+            if(series.phase==VIP_FINISHED){
+                CHECK(expected[series.escort_team]==VIP_WINS&&!vip_next_round(&series,round));
                 break;
             }
-            CHECK(vip_next_round(&series,round)&&vip_state_valid(&series,game,0,128));
+            CHECK(series.phase==VIP_INTERMISSION);
+            CHECK(vip_next_round(&series,round)&&vip_state_valid(&series,game,0,128,VIP_WINS));
         }
-        CHECK(series.phase==VIP_FINISHED);
         state=series;
         CHECK(engine.did_player_win(player_ids[0])==
-            (expected[0]==expected[1]?NONE:expected[0]>expected[1]));
+            (series.phase==VIP_FINISHED?expected[0]>expected[1]:NONE));
     }
+    /* Failed escorts can continue beyond five attempts. Only extraction
+     * reaches the configurable target; exercise 1, 3, 5 and the upper bound. */
+    for(int target_index=0;target_index<4;target_index++) {
+        int targets[]={1,3,5,500};int target=targets[target_index];
+        for(int game=0;game<2;game++) {
+            struct distributed_vip_state series={0};
+            int round=0;
+            series.game_number=game;series.escort_team=game;series.vip_slot=-1;
+            while(series.phase!=VIP_FINISHED) {
+                int reason=round<30?VIP_TIMEOUT:VIP_EXTRACTED;
+                CHECK(vip_state_valid(&series,game,0,128,target));
+                CHECK(vip_start_round(&series,round,0,1));
+                CHECK(vip_end_round(&series,round,reason,target));
+                CHECK(vip_state_valid(&series,game,0,128,target));
+                if(round<30)CHECK(series.phase==VIP_INTERMISSION&&series.score[0]==0&&series.score[1]==0);
+                if(series.phase==VIP_FINISHED)CHECK(series.score[series.escort_team]==target);
+                else CHECK(vip_next_round(&series,round));
+                CHECK(round<1100);round++;
+            }
+        }
+    }
+    /* Actual engine target, not only policy: a first-to-five game must
+     * still run after the fifth attempt. */
+    setup(0);variant.universal_variant.score_to_win=5;start_first();
+    for(int attempt=0;attempt<9;attempt++) {
+        int side=state.escort_team;
+        if(side==0)units[state.vip_slot].object.position=flags[1].position;
+        else engine.player_killed_player(player_ids[0],0,player_ids[state.vip_slot],0);
+        if(side==0)advance(tick+1);
+        if(attempt==8)CHECK(state.phase==VIP_FINISHED&&state.score[0]==5&&game_over==1);
+        else {
+            CHECK(state.phase==VIP_INTERMISSION&&!game_over);
+            advance(tick+VIP_STAGE_TICKS);new_lives();advance(tick+1);advance(tick+VIP_STAGE_TICKS);
+            CHECK(state.phase==VIP_ACTIVE);
+        }
+    }
+    setup(0);variant.universal_variant.score_to_win=1;start_first();
+    units[state.vip_slot].object.position=flags[1].position;advance(tick+1);
+    CHECK(state.phase==VIP_FINISHED&&state.score[0]==1&&game_over==1);
     printf("PASS VIP native engine: %d checks\n",checks);
     return 0;
 }

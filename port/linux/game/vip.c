@@ -1,4 +1,4 @@
-/* VIP: two host-authoritative escort attempts, one for each team.
+/* VIP: host-authoritative escort attempts until a team reaches its target.
  * Slayer supplies spawn/scoreboard infrastructure but not victory logic. */
 #include "cseries.h"
 #include "game/game.h"
@@ -29,6 +29,13 @@ static real_point3d anchors[2];
 static int map_checked, map_valid;
 static long host_vip=NONE, host_vip_unit=NONE, ready_since=NONE;
 static long old_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+static int vip_target(void)
+{
+    long target=game_engine_get_variant()->universal_variant.score_to_win;
+    return target>=1 && target<=500 ? (int)target : VIP_WINS;
+}
+
 
 boolean vip_enabled(void)
 {
@@ -213,7 +220,7 @@ static void stage_reset(long now)
 
 static void finish_round(long now,int reason)
 {
-    if(!vip_end_round(&state,(int)now,reason)) return;
+    if(!vip_end_round(&state,(int)now,reason,vip_target())) return;
     host_vip=host_vip_unit=NONE;
     goals();
     platform_log("vip: round %ld result %d score %ld-%ld",(long)state.round_index+1,
@@ -341,6 +348,7 @@ static boolean init(void)
     state.escort_team=state.game_number&1;state.vip_slot=-1;
     map_checked=map_valid=0;host_vip=host_vip_unit=ready_since=NONE;
     csmemset(old_units,0xff,sizeof(old_units));
+    v->universal_variant.score_to_win=vip_target();
     v->universal_variant.lives=0;v->universal_variant.odd_man_out=FALSE;
     v->game_engine_variant.slayer.kill_in_order=FALSE;
     SET_FLAG(v->universal_variant.flags,_game_variant_no_shields_bit,FALSE);
@@ -371,9 +379,9 @@ void vip_format_title(long index,wchar_t *title)
     } else if(state.phase==VIP_INTERMISSION)
         usnprintf(title,80,L"Round complete  |  Red %d - Blue %d  |  Switching",state.score[0],state.score[1]);
     else if(state.phase==VIP_WAITING)
-        usnprintf(title,80,L"VIP round %d/%d  |  Preparing teams",state.round_index+1,VIP_ROUNDS);
+        usnprintf(title,80,L"VIP attempt %d  |  First to %d escorts  |  Preparing",state.round_index+1,vip_target());
     else
-        usnprintf(title,80,L"VIP %d/%d  |  %s  |  %ld:%02ld  |  R%d B%d",state.round_index+1,VIP_ROUNDS,
+        usnprintf(title,80,L"VIP %d  |  First to %d  |  %s  |  %ld:%02ld  |  R%d B%d",state.round_index+1,vip_target(),
             vip_player_is_vip(index)?L"YOU ARE VIP":p&&p->team_index==state.escort_team?L"ESCORT VIP":L"STOP VIP",
             ticks/1800,(ticks/30)%60,state.score[0],state.score[1]);
     title[79]=0;
@@ -389,7 +397,7 @@ boolean vip_read_network_state(byte const *buffer,long size,boolean first)
     if(!network_game_distributed_client()||size!=(long)sizeof(next)) return FALSE;
     csmemcpy(&next,buffer,sizeof(next));
     if(!vip_state_valid(&next,network_game_get_number_of_games_played(),first?0:state.revision,
-        HALO_PORT_MAXIMUM_NETWORK_PLAYERS)) return FALSE;
+        HALO_PORT_MAXIMUM_NETWORK_PLAYERS,vip_target())) return FALSE;
     if(!first&&next.revision==state.revision&&memcmp(&next,&state,sizeof(next))) return FALSE;
     state=next;goals();return TRUE;
 }

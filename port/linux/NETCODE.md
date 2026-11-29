@@ -1307,3 +1307,26 @@ roster and the new rule keys before entering Halo.
 ## VIP Escort series (version 59)
 
 Teams alternate escort duty until one wins three rounds. The 44-byte payload now admits round indices 0–4 and scores up to three. Earlier clients reject those states, so all gameplay peers need the updated build.
+
+## Bomb Run (version 60)
+
+Version 60 adds Bomb Run on team Slayer. The existing mode byte selects it;
+its host-owned game-state snapshot is 64 bytes (network_bomb.h): game and
+revision, phase, round and attacking side, phase start tick, carrier slot and
+identity, team round totals, result, bomb position, interacting slot and
+progress. Clients accept only the current host's normal game-state channel,
+validate the full snapshot and never decide an outcome. Equal-revision
+conflicts and stale revisions are rejected. Action uses the existing relayed
+player input. Each round binds participants to salted unit IDs and player
+identities; late joins and dead players wait until the next round. A planted
+fuse continues when the attacking side has no living players. All peers need
+protocol 60, including for other modes.
+
+## VIP escort target (version 61)
+
+Version 61 removes VIP's fixed five-attempt cutoff. Only successful escorts
+advance the score. Attempts alternate until a team reaches score_to_win
+(default three, configurable from one to five hundred). The existing variant
+field carries the target; the VIP snapshot stays 44 bytes. Clients validate
+scores against their agreed variant target and accept attempts beyond five.
+All phones require protocol 61 because older versions reject those rounds.

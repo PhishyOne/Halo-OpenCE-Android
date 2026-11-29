@@ -138,6 +138,8 @@ final class ReelLibrary {
                 VideoCaptureDiagnostic.Result check = VideoCaptureDiagnostic.inspect(reel);
                 if (!"PICTURE DETECTED".equals(check.status) || check.decoded < 3 ||
                     check.decoded - check.black < 3) {
+                    RecordingLog.append(root,"highlight_picture_failed","status="+check.status+
+                        " decoded="+check.decoded+" black="+check.black);
                     Log.w(TAG, "Reel picture verification failed; original retained");
                     continue;
                 }
@@ -162,6 +164,7 @@ final class ReelLibrary {
                     Log.i(TAG, "Verified match reel retained; full recording removed");
                 }
             } catch (IOException | RuntimeException failed) {
+                RecordingLog.failure(root,"highlight_assembly_failed",failed);
                 Log.w(TAG, "Match-scoped reel not safely completed; keeping available original", failed);
             }
         }

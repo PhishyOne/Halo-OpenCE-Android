@@ -514,6 +514,7 @@ final class LauncherLobbyUi implements AutoCloseable {
         if(!inGame||snapshot==null)return;
         inGame=false;busy=false;lastContact=LanLobbyTransport.now();
         NativeLobbyMatch.Result result=NativeLobbyMatch.result(activity.getFilesDir(),launchedRound);
+        RecordingLog.append(dataRoot,"playlist_match_return","host="+(host!=null)+" completed="+result.completed+" reason="+result.message);
         if(host!=null){
             applySnapshot(host.model.hostReturned(launchedRound,result.completed,result.message,lastContact));
         }else if(!result.completed && result.message.equals("Left at the scoreboard.")){
@@ -536,7 +537,10 @@ final class LauncherLobbyUi implements AutoCloseable {
             LobbyModel.Snapshot next=host.model.hostSnapshot(now);
             if(next.revision!=snapshot.revision)applySnapshot(next);
             LobbyModel.StartReview due=host.model.dueStart(now);
-            if(due!=null)confirmStart(due,true);
+            if(due!=null){
+                RecordingLog.append(dataRoot,"playlist_next_start","entry="+due.entryIndex);
+                confirmStart(due,true);
+            }
         }else if(guest!=null&&!busy){
             busy=true;int g=generation;LanLobbyTransport.Client client=guest;long rev=snapshot.revision;
             String ack=(!snapshot.released&&snapshot.round.equals(preparedRound))?preparedRound:"";

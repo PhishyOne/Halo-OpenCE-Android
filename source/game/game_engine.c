@@ -541,6 +541,7 @@ symbols in this file:
 #include "battle_royale_flight.h" /* port: the Royale island HUD */
 #include "game_modes.h" /* port: port/linux/game/game_modes.c */
 #include "vip.h"
+#include "bomb.h" /* port: Bomb Run round rules */
 #include "career_results.h" /* port: immutable host results */
 #ifdef HALO_ANDROID
 #include "career_record.h"
@@ -1112,6 +1113,8 @@ static void game_engine_generate_title_string(
 	long string_list_index;
 	wchar_t *format_string;
 
+	/* port: Bomb Run owns its objective, timer and progress display. */
+	if (bomb_enabled()) { bomb_format_title(player_index, title_string); return; }
 	if (vip_enabled())
 	{
 		vip_format_title(player_index, title_string);
@@ -5781,7 +5784,7 @@ boolean game_engine_should_end_game(
 	boolean should_end_game = FALSE;
 
 	/* port: Infection's round ends by its own rules (infection.c) */
-	if (infection_enabled() || vip_enabled())
+	if (infection_enabled() || vip_enabled() || bomb_enabled())
 		return FALSE;
 	if (game_engine && !multiple_teams_alive())
 		should_end_game = TRUE;
@@ -5979,7 +5982,8 @@ static boolean game_engine_player_is_odd_man_out(
 boolean game_engine_player_is_out_of_lives(
 	long player_index)
 {
-	boolean out_of_lives = FALSE;
+	/* port: every dead player and late join waits for the next Bomb Run round. */
+	boolean out_of_lives = bomb_out(player_index);
 
 	if (global_variant.universal_variant.lives>0)
 	{
@@ -9600,6 +9604,9 @@ boolean game_engine_should_spawn_player(
 {
 	boolean should_spawn = FALSE;
 
+	/* port: includes players with zero career deaths (late joins). */
+	if (bomb_out(player_index)) return FALSE;
+
 	if (game_engine)
 	{
 		struct player_datum *player = player_get(player_index);
@@ -9856,7 +9863,8 @@ long game_engine_write_network_state(
 	{
 	case game_engine_ctf: written = game_engine_ctf_write_network_state(buffer, size); break;
 	/* port: (Infection's own state: infection.c) */
-	case game_engine_slayer: written = vip_enabled() ? vip_write_network_state(buffer, size) :
+	case game_engine_slayer: written = bomb_enabled() ? bomb_write_network_state(buffer, size) :
+		vip_enabled() ? vip_write_network_state(buffer, size) :
 		infection_enabled() ? infection_write_network_state(buffer, size) :
 		game_engine_slayer_write_network_state(buffer, size); break;
 	case game_engine_oddball: written = game_engine_oddball_write_network_state(buffer, size); break;
@@ -9885,7 +9893,8 @@ void game_engine_read_network_state(
 	switch (game_engine_get_type())
 	{
 	case game_engine_ctf: read = game_engine_ctf_read_network_state(buffer, size, first); break;
-	case game_engine_slayer: read = vip_enabled() ? vip_read_network_state(buffer, size, first) :
+	case game_engine_slayer: read = bomb_enabled() ? bomb_read_network_state(buffer, size, first) :
+		vip_enabled() ? vip_read_network_state(buffer, size, first) :
 		infection_enabled() ? infection_read_network_state(buffer, size, first) :
 		game_engine_slayer_read_network_state(buffer, size, first); break;
 	case game_engine_oddball: read = game_engine_oddball_read_network_state(buffer, size, first); break;

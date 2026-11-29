@@ -230,6 +230,7 @@ enum
 	_game_mode_infection,
 	_game_mode_gun_game,
 	_game_mode_vip,
+	_game_mode_bomb,
 	NUMBER_OF_GAME_MODES
 };
 

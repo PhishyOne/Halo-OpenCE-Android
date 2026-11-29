@@ -108,7 +108,17 @@ int main(void){
     assert(launcher_match_rules_apply("gun_game_order=2;gun_game_melee_demotes=0","gun_game",&v,&o));
     assert(o.gun_game_order==2&&o.gun_game_melee_demotes==0);
     reject("score_to_win=75","gun_game",&v,&o);
+    base(&v,&o,game_engine_slayer,_game_mode_bomb,1);
+    assert(launcher_match_rules_apply("damage_percent=150","bomb",&v,&o));
+    {const char *keys[]={"teams","score_to_win","time_limit","lives","odd_man_out","respawn_time",
+        "respawn_time_growth","suicide_penalty","goal_radar","hide_enemy_vip"};
+        unsigned int i;char text[80];for(i=0;i<sizeof(keys)/sizeof(keys[0]);i++) {
+            snprintf(text,sizeof(text),"%s=1",keys[i]);reject(text,"bomb",&v,&o);
+        }
+    }
     base(&v,&o,game_engine_slayer,_game_mode_vip,1);
+    assert(launcher_match_rules_apply("score_to_win=5","vip",&v,&o));
+    assert(v.universal_variant.score_to_win==5);
     reject("time_limit=15","vip",&v,&o);
     reject("friendly_fire=0","vip",&v,&o);
     puts("Native rule bridge PASS (real engine field definitions, atomic invalid-rule rejection)");

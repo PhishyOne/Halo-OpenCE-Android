@@ -25,31 +25,36 @@ static boolean launcher_rule_apply_one(const char *key,long n,const char *base,
         v->universal_variant.teams=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"score_to_win")) {
-        if(n < 1 || n > 500 || !(o->mode != _game_mode_gun_game && o->mode != _game_mode_infection && o->mode != _game_mode_vip)) return FALSE;
+        if(n < 1 || n > 500 || !(o->mode != _game_mode_gun_game && o->mode != _game_mode_infection && o->mode != _game_mode_bomb)) return FALSE;
         v->universal_variant.score_to_win=n; return TRUE;
     }
     if(!strcmp(key,"time_limit")) {
-        if(n < 0 || n > 120 || !(o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 120 || !(o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         o->time_limit=(short)n; return TRUE;
     }
     if(!strcmp(key,"lives")) {
         if(n < 0 || n > 50) return FALSE;
+        if(o->mode == _game_mode_bomb) return FALSE;
         v->universal_variant.lives=n; return TRUE;
     }
     if(!strcmp(key,"odd_man_out")) {
         if(n < 0 || n > 1) return FALSE;
+        if(o->mode == _game_mode_bomb) return FALSE;
         v->universal_variant.odd_man_out=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"respawn_time")) {
         if(n < 0 || n > 60) return FALSE;
+        if(o->mode == _game_mode_bomb) return FALSE;
         v->universal_variant.respawn_time=n*TICKS_PER_SECOND; return TRUE;
     }
     if(!strcmp(key,"respawn_time_growth")) {
         if(n < 0 || n > 60) return FALSE;
+        if(o->mode == _game_mode_bomb) return FALSE;
         v->universal_variant.respawn_time_growth=n*TICKS_PER_SECOND; return TRUE;
     }
     if(!strcmp(key,"suicide_penalty")) {
         if(n < 0 || n > 60) return FALSE;
+        if(o->mode == _game_mode_bomb) return FALSE;
         v->universal_variant.suicide_penalty=n*TICKS_PER_SECOND; return TRUE;
     }
     if(!strcmp(key,"health")) {
@@ -77,7 +82,7 @@ static boolean launcher_rule_apply_one(const char *key,long n,const char *base,
         launcher_rule_flag(v, _game_variant_infinite_grenades_bit, n); return TRUE;
     }
     if(!strcmp(key,"hardcore")) {
-        if(n < 0 || n > 1 || !(o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 1 || !(o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         o->hardcore=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"radar")) {
@@ -94,6 +99,7 @@ static boolean launcher_rule_apply_one(const char *key,long n,const char *base,
     }
     if(!strcmp(key,"goal_radar")) {
         if(n < 0 || n > 2) return FALSE;
+        if(o->mode == _game_mode_bomb) return FALSE;
         v->universal_variant.goal_radar=n; return TRUE;
     }
     if(!strcmp(key,"weapon_set")) {
@@ -117,15 +123,15 @@ static boolean launcher_rule_apply_one(const char *key,long n,const char *base,
         o->secondary_weapon=(byte)n; return TRUE;
     }
     if(!strcmp(key,"friendly_fire")) {
-        if(n < 0 || n > 3 || !(o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 3 || !(o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         o->friendly_fire=(short)n; return TRUE;
     }
     if(!strcmp(key,"friendly_fire_penalty")) {
-        if(n < 0 || n > 60 || !(o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 60 || !(o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         o->friendly_fire_penalty=(short)n; return TRUE;
     }
     if(!strcmp(key,"auto_team_balance")) {
-        if(n < 0 || n > 1 || !(o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 1 || !(o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         o->auto_team_balance=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"gravity_percent")) {
@@ -137,7 +143,7 @@ static boolean launcher_rule_apply_one(const char *key,long n,const char *base,
         o->damage_percent=(word)n; return TRUE;
     }
     if(!strcmp(key,"force_team_spawns")) {
-        if(n < 0 || n > 1 || !(o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 1 || !(o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         o->force_team_spawns=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"vehicle_respawn_time")) {
@@ -229,15 +235,15 @@ static boolean launcher_rule_apply_one(const char *key,long n,const char *base,
         v->game_engine_variant.ctf.points_per_capture=n; return TRUE;
     }
     if(!strcmp(key,"no_death_bonus")) {
-        if(n < 0 || n > 1 || !(v->game_engine_index == game_engine_slayer && o->mode != _game_mode_infection && o->mode != _game_mode_gun_game && o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 1 || !(v->game_engine_index == game_engine_slayer && o->mode != _game_mode_infection && o->mode != _game_mode_gun_game && o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         v->game_engine_variant.slayer.no_death_bonus=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"no_kill_penalty")) {
-        if(n < 0 || n > 1 || !(v->game_engine_index == game_engine_slayer && o->mode != _game_mode_infection && o->mode != _game_mode_gun_game && o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 1 || !(v->game_engine_index == game_engine_slayer && o->mode != _game_mode_infection && o->mode != _game_mode_gun_game && o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         v->game_engine_variant.slayer.no_kill_penalty=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"kill_in_order")) {
-        if(n < 0 || n > 1 || !(v->game_engine_index == game_engine_slayer && o->mode != _game_mode_infection && o->mode != _game_mode_gun_game && o->mode != _game_mode_vip)) return FALSE;
+        if(n < 0 || n > 1 || !(v->game_engine_index == game_engine_slayer && o->mode != _game_mode_infection && o->mode != _game_mode_gun_game && o->mode != _game_mode_vip && o->mode != _game_mode_bomb)) return FALSE;
         v->game_engine_variant.slayer.kill_in_order=(boolean)n; return TRUE;
     }
     if(!strcmp(key,"moving_hill")) {

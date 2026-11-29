@@ -29,12 +29,12 @@ final class LauncherMatch {
     private static final String[] MODE_IDS = {
         "team_slayer", "slayer", "ctf", "king", "team_king", "oddball",
         "team_oddball", "race", "team_race", "swat", "gun_game",
-        "infection", "sticks_and_stones", "vip", "hardcore"
+        "infection", "sticks_and_stones", "vip", "bomb", "hardcore"
     };
     private static final String[] MODE_LABELS = {
         "Team Slayer", "Slayer", "CTF", "King of the Hill", "Team King", "Oddball",
         "Team Oddball", "Race", "Team Race", "SWAT", "Gun Game",
-        "Infection", "Sticks & Stones", "VIP Escort", "Hardcore Slayer"
+        "Infection", "Sticks & Stones", "VIP Escort", "Bomb Run", "Hardcore Slayer"
     };
     private static final String[] SKILLS = {
         "recruit", "easy", "normal", "heroic", "veteran", "legendary"

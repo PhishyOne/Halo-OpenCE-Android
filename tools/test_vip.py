@@ -44,14 +44,14 @@ class VipTests(unittest.TestCase):
         self.assertIn("vip_unit_is_vip",function(units,"unit_add_grenade_to_inventory"))
         self.assertIn("vip_unit_is_vip",function(units,"unit_add_equipment_to_inventory"))
         self.assertIn("UNIT_CONTROL_GUNNER_MASK | FLAG(_unit_control_use_equipment_bit)",function(units,"unit_control"))
-        self.assertIn("vip_staging() || vip_player_is_vip(player_index)",function(players,"player_examine_nearby_item"))
+        self.assertIn("vip_staging() || bomb_staging() || vip_player_is_vip(player_index)",function(players,"player_examine_nearby_item"))
         self.assertIn("vip_player_is_vip(damage->owner_player_index)",function(damage,"object_cause_damage"))
         self.assertIn("_damage_no_statistics_bit",function(damage,"object_cause_damage"))
         self.assertIn("vip_bot_goal(player_index, &point)",function(bots,"bots_choose_objective_goal"))
         self.assertIn("vip_enabled()",function((GAME/"network_group_rating.c").read_text(),"group_rating_update"))
         self.assertIn("vip_enabled()",function((GAME/"killstreak_rewards.c").read_text(),"killstreak_rewards_record_kill"))
         from tools import network_format
-        self.assertEqual(network_format.version(),59)
+        self.assertEqual(network_format.version(),61)
         self.assertEqual(network_format.check(),[])
 
 if __name__=="__main__":

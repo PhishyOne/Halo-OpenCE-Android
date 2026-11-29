@@ -36,6 +36,7 @@ of their own (menu_functions.c's OPENCE).
 #include "gun_game.h"
 #include "infection.h"
 #include "vip.h"
+#include "bomb.h"
 
 #include <string.h>
 
@@ -69,6 +70,7 @@ enum
 	_gametype_hardcore_king,
 	_gametype_sticks_and_stones,
 	_gametype_vip,
+	_gametype_bomb,
 	NUMBER_OF_GAMETYPES
 };
 
@@ -92,6 +94,7 @@ static struct
 	{ "hardcore_king", L"Hardcore King", L"HC King" },
 	{ "sticks_and_stones", L"Sticks & Stones", L"Sticks&Ston" },
 	{ "vip", L"VIP Escort", L"VIP Escort" },
+	{ "bomb", L"Bomb Run", L"Bomb Run" },
 };
 
 /* the kill being recorded is a melee's (game_modes_kill_by_melee) */
@@ -224,6 +227,17 @@ void game_modes_gametype(
     case _gametype_sticks_and_stones:
         game_modes_sticks_and_stones_rules(variant, options);
         break;
+	case _gametype_bomb:
+        options->mode = _game_mode_bomb;
+        variant->universal_variant.vehicle_set = VEHICLE_SET_NONE;
+        variant->universal_variant.lives = 0;
+        variant->universal_variant.odd_man_out = FALSE;
+        variant->universal_variant.respawn_time = 30;
+        variant->universal_variant.respawn_time_growth = 0;
+        variant->universal_variant.suicide_penalty = 0;
+        variant->universal_variant.goal_radar = GOAL_RADAR_NAV_POINT;
+        variant->universal_variant.score_to_win = 4;
+        break;
 	case _gametype_vip:
 		options->mode = _game_mode_vip;
 		variant->universal_variant.vehicle_set = VEHICLE_SET_NONE;
@@ -326,14 +340,14 @@ void game_modes_options_sanitize(
 		options->gravity_percent = 100;
 	if (options->damage_percent < 25 || options->damage_percent > 400)
 		options->damage_percent = 100;
-	if (options->mode == _game_mode_vip)
+	if (options->mode == _game_mode_vip || options->mode == _game_mode_bomb)
 	{
 		options->force_team_spawns = TRUE;
 		options->auto_team_balance = FALSE;
 		options->friendly_fire = _friendly_fire_off;
 		options->friendly_fire_penalty = 0;
 		options->hardcore = FALSE;
-		options->time_limit = 0; /* VIP owns its per-round timer */
+		options->time_limit = 0; /* Round modes own their per-round timers. */
 	}
 	options->reserved[0] = options->mode == _game_mode_vip && options->reserved[0] == TRUE;
 }
@@ -352,6 +366,8 @@ short game_modes_variant_mode(
 		return variant->universal_variant.teams ? _game_mode_infection : _game_mode_none;
 	case _game_mode_gun_game:
 		return !variant->universal_variant.teams ? _game_mode_gun_game : _game_mode_none;
+	case _game_mode_bomb:
+        return variant->universal_variant.teams ? _game_mode_bomb : _game_mode_none;
 	case _game_mode_vip:
 		return variant->universal_variant.teams ? _game_mode_vip : _game_mode_none;
 	}
@@ -379,6 +395,7 @@ wchar_t const *game_modes_kind_name(
 		{ { L"INFECTION", L"INFECTION" }, { L"HARDCORE INFECTION", L"HC INFECTION" } },
 		{ { L"GUN GAME", L"GUN GAME" }, { L"HARDCORE GUN GAME", L"HC GUN GAME" } },
 		{ { L"VIP ESCORT", L"VIP" }, { L"VIP ESCORT", L"VIP" } },
+        { { L"BOMB RUN", L"BOMB RUN" }, { L"BOMB RUN", L"BOMB RUN" } },
 	};
 	static wchar_t const *const hardcore_names[][2] =
 	{
@@ -447,6 +464,8 @@ struct game_engine *game_modes_engine(
 		return infection_engine_get(engine);
 	case _game_mode_gun_game:
 		return gun_game_engine_get(engine);
+	case _game_mode_bomb:
+		return bomb_engine_get(engine);
 	case _game_mode_vip:
 		return vip_engine_get(engine);
 	}

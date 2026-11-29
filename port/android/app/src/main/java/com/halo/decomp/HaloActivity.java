@@ -561,7 +561,17 @@ public class HaloActivity extends SDLActivity {
         if (multicastLock != null && multicastLock.isHeld())
             multicastLock.release();
         multicastLock = null;
+        boolean lobbyFinished = getIntent().getBooleanExtra(LOBBY_MATCH, false) &&
+            isFinishing() && !isChangingConfigurations();
+        RecordingLog.append(getExternalFilesDir(null),"game_activity_destroyed","lobby_finished="+lobbyFinished);
         super.onDestroy();
+        if (lobbyFinished) {
+            // The guest runtime and SDL must start in a fresh :game process.
+            // Android may cache a finished Activity's process indefinitely;
+            // that otherwise prevents the launcher's next-match gate opening.
+            RecordingLog.append(getExternalFilesDir(null),"lobby_game_process_exiting","");
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     /**

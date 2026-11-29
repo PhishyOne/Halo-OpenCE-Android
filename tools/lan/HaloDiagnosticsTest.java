@@ -48,10 +48,13 @@ public final class HaloDiagnosticsTest {
             Files.writeString(root.resolve("lan-update-status.txt"),
                 "LAN update server: READY\n" +
                 "Details: Listening on 192.168.43.1:5162 (interface ap0)\n");
+            RecordingLog.append(root.toFile(),"encoder_error","what=1 extra=-1007");
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             HaloDiagnostics.write(root.toFile(),out);
             String report=out.toString(StandardCharsets.UTF_8);
             check(report.contains("sidewinder.map"),"Missing Xbox map inventory");
+            check(report.contains("## Recording event history"),"Recording history section missing");
+            check(report.contains("encoder_error what=1 extra=-1007"),"Recording failure not exported");
             check(report.contains("## LAN update server"),"No hotspot status");
             check(report.contains("LAN update server: READY"),"No bound listener state");
             check(report.contains("Listening on [IP]:5162"),"Listener IP not redacted");

@@ -80,6 +80,7 @@ and each bot's kills and deaths; debug.bot_trace logs each bot's state.
 #include "game/game_engine.h"
 #include "game_modes.h"
 #include "vip.h"
+#include "bomb.h" /* port: Bomb Run round rules */
 #include "game/game_engine_race.h"
 #include "game/players.h"
 #include "objects/objects.h"
@@ -1983,7 +1984,7 @@ static boolean bots_objectives_active(void)
 {
 	struct game_variant *variant = game_engine_get_variant();
 
-	if (vip_enabled())
+	if (vip_enabled() || bomb_enabled())
 		return TRUE;
 	return config_boolean("bots.objective_modes") && variant &&
 		(variant->game_engine_index == game_engine_ctf ||
@@ -2050,6 +2051,14 @@ static boolean bots_choose_objective_goal(struct bots_bot *bot, long player_inde
 	if (bot_index < 0 || bot_index >= BOTS_MAXIMUM)
 		return FALSE;
 
+    if (bomb_enabled())
+    {
+        if (!bomb_bot_goal(player_index, &point)) return FALSE;
+        surface = bots_surface_below(&point, &ground);
+        if (surface == NONE) return FALSE;
+        bots_set_goal(bot, _bots_goal_objective, &ground, surface);
+        return TRUE;
+    }
 	if (vip_enabled())
     {
 		if (!vip_bot_goal(player_index, &point)) return FALSE;

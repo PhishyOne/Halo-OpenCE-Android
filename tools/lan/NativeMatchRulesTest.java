@@ -18,7 +18,15 @@ public final class NativeMatchRulesTest {
         rejected(()->NativeMatchRules.encode(preset("slayer",Map.of("loadout",0,"primary_weapon",2))));
         rejected(()->NativeMatchRules.encode(preset("slayer",Map.of("red_vehicle_set",254,"red_warthogs",2))));
         rejected(()->preset("vip",Map.of("time_limit",5)));
+        check(NativeMatchRules.encode(preset("vip",Map.of("score_to_win",5))).equals("score_to_win=5"),"VIP escort target");
         rejected(()->preset("gun_game",Map.of("score_to_win",25)));
+        check(MatchWorkshop.Preset.standard("bomb").teams(),"Bomb Run teams");
+        check(MatchWorkshop.fixedTeams("bomb"),"Bomb Run fixed teams");
+        for(String key:new String[]{"teams","time_limit","score_to_win","lives","odd_man_out",
+                "respawn_time","respawn_time_growth","suicide_penalty","goal_radar","hide_enemy_vip"}) {
+            rejected(()->preset("bomb",Collections.singletonMap(key,1)));
+        }
+        check(NativeMatchRules.encode(preset("bomb",Map.of("damage_percent",150))).equals("damage_percent=150"),"Bomb Run custom damage");
         Set<String> keys=new TreeSet<>();
         for(MatchWorkshop.Rule r:MatchWorkshop.RULES){
             String base=null;for(String b:MatchWorkshop.BASE_IDS)if(r.available(b)){base=b;break;}

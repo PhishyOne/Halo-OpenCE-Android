@@ -17,24 +17,24 @@ final class MatchWorkshop {
         "oddball","team_oddball","reverse_tag","accumulation","juggernaut","king","team_king",
         "king_pro","crazy_king","race","team_race","rally","team_rally",
         "swat","infection","gun_game","hardcore","hardcore_ctf","hardcore_oddball",
-        "hardcore_king","sticks_and_stones","vip"};
+        "hardcore_king","sticks_and_stones","vip","bomb"};
     static final String[] BASE_LABELS={"Slayer","Team Slayer","Slayer Pro","Elimination","Phantoms",
         "Endurance","Rockets","Snipers","Stalker","CTF","Iron CTF","CTF Pro","Invasion",
         "Oddball","Team Oddball","Reverse Tag","Accumulate","Juggernaut","King","Team King",
         "King Pro","Crazy King","Race","Team Race","Rally","Team Rally",
         "SWAT","Infection","Gun Game","Hardcore Slayer","Hardcore CTF","Hardcore Oddball",
-        "Hardcore King","Sticks & Stones","VIP Escort"};
+        "Hardcore King","Sticks & Stones","VIP Escort","Bomb Run"};
     private static final Set<String> TEAM_BASE=new HashSet<>(Arrays.asList(
         "team_slayer","ctf","ironctf","ctf_pro","invasion","team_oddball","team_king",
         "team_race","team_rally","swat","infection","hardcore",
-        "hardcore_ctf","hardcore_oddball","hardcore_king","vip"));
+        "hardcore_ctf","hardcore_oddball","hardcore_king","vip","bomb"));
     static final Set<String> STOCK=new HashSet<>(Arrays.asList("beavercreek","sidewinder",
         "damnation","ratrace","prisoner","hangemhigh","chillout","carousel",
         "boardingaction","bloodgulch","wizard","putput","longest"));
 
     enum Assignment { BALANCED, BOTS_VS_PLAYERS, MANUAL, FREE_FOR_ALL }
     enum Side { RED, BLUE }
-    enum Family { SLAYER, CTF, KING, ODDBALL, RACE, INFECTION, GUN_GAME, VIP }
+    enum Family { SLAYER, CTF, KING, ODDBALL, RACE, INFECTION, GUN_GAME, VIP, BOMB }
 
     static int baseIndex(String id) {
         for(int i=0;i<BASE_IDS.length;i++) if(BASE_IDS[i].equals(id)) return i;
@@ -45,6 +45,7 @@ final class MatchWorkshop {
         if(base.equals("infection")) return Family.INFECTION;
         if(base.equals("gun_game")) return Family.GUN_GAME;
         if(base.equals("vip")) return Family.VIP;
+        if(base.equals("bomb")) return Family.BOMB;
         if(base.contains("ctf")||base.equals("invasion")) return Family.CTF;
         if(base.contains("king")) return Family.KING;
         if(base.contains("oddball")||base.equals("reverse_tag")||base.equals("accumulation")||base.equals("juggernaut")||base.equals("stalker")) return Family.ODDBALL;
@@ -54,7 +55,7 @@ final class MatchWorkshop {
     static boolean teamDefault(String base) { return TEAM_BASE.contains(base); }
     static boolean fixedTeams(String base) {
         Family f=family(base);
-        return f==Family.CTF||f==Family.INFECTION||f==Family.GUN_GAME||f==Family.VIP||
+        return f==Family.CTF||f==Family.INFECTION||f==Family.GUN_GAME||f==Family.VIP||f==Family.BOMB||
             base.equals("swat")||base.equals("sticks_and_stones");
     }
 
@@ -76,11 +77,13 @@ final class MatchWorkshop {
             return v>=min&&v<=max;
         }
         boolean available(String base) {
+            if(base.equals("bomb")&&Arrays.asList("lives","odd_man_out","respawn_time",
+                "respawn_time_growth","suicide_penalty","goal_radar").contains(key)) return false;
             if(key.equals("teams")) return !fixedTeams(base);
             // The native VIP engine owns these values and sanitizes them.
-            if(base.equals("vip")&&Arrays.asList("time_limit","hardcore","friendly_fire",
+            if((base.equals("vip")||base.equals("bomb"))&&Arrays.asList("time_limit","hardcore","friendly_fire",
                 "friendly_fire_penalty","auto_team_balance","force_team_spawns").contains(key))return false;
-            if(key.equals("score_to_win")) return family(base)!=Family.GUN_GAME&&family(base)!=Family.INFECTION&&family(base)!=Family.VIP;
+            if(key.equals("score_to_win")) return family(base)!=Family.GUN_GAME&&family(base)!=Family.INFECTION&&family(base)!=Family.BOMB;
             return family==null||family(base)==family;
         }
         String display(int v) {
@@ -109,7 +112,7 @@ final class MatchWorkshop {
     static {
         ArrayList<Rule> r=new ArrayList<>();
         r.add(toggle("teams","Match","Team play","Players share a score with their teammates. Turn off for free-for-all.",null));
-        r.add(range("score_to_win","Match","Score to win","Ends the match when a player or team reaches this score.",null,1,500));
+        r.add(range("score_to_win","Match","Score to win","Ends the match at this score. VIP counts successful escorts and keeps alternating until a team reaches it.",null,1,500));
         r.add(range("time_limit","Match","Time limit (minutes)","Ends the match after this many minutes. Set to 0 for unlimited time.",null,0,120));
         r.add(range("lives","Match","Lives per player","How many lives each player starts with. Set to 0 for unlimited lives.",null,0,50));
         r.add(toggle("odd_man_out","Match","Odd man out","One eliminated player waits until another player dies before respawning.",null));

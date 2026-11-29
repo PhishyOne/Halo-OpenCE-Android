@@ -4,6 +4,7 @@
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "vip.h"
+#include "bomb.h" /* port: Bomb Run round rules */
 #include "game/game_allegiance.h"
 #include "game/players.h"
 #include "memory/data.h"
@@ -170,7 +171,7 @@ void killstreak_rewards_record_kill(long credited_player_index, long dead_player
     boolean owns_camouflage;
 
     /* A replicated permission bit is not authority to grant an effect. */
-    if (vip_enabled())
+    if ((vip_enabled() || bomb_enabled()))
         return;
     if (!killstreak_authority() || !killstreak_match_active ||
         !game_engine_in_play() ||
