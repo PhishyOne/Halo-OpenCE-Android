@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef HALO_ANDROID
 #include <unistd.h>
+#endif
 #include <limits.h>
 
 enum { HIGHLIGHT_FILE_MAX = 4 * 1024 * 1024 };

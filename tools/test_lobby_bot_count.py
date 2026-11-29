@@ -67,16 +67,14 @@ class LobbyBotCountTest(unittest.TestCase):
         self.assertIn(lobby_key,menus)
         root=ET.fromstring("\n".join(menus[lobby_key]))
         names={w.get("name").split("/")[-1]: w for w in root.iter("widget")}
-        for name,command in (("lobby_bot_less","port lobby bots fewer"),
-                             ("lobby_bot_more","port lobby bots more")):
-            self.assertIn(name,names)
-            handler=[e.get("run") for e in names[name].iter("on")]
-            self.assertIn(command,handler)
-            self.assertEqual(names[name].get("width"),"59")
-        self.assertIn("lobby_bot_count_label",names)
+        # The shipped native lobby omits the duplicate bot buttons. Host
+        # controls remain in the Android overlay and the unified launcher.
+        for name in ("lobby_bot_less","lobby_bot_more","lobby_bot_count_label"):
+            self.assertNotIn(name,names)
+        overlay=(ROOT/"port/android/app/src/main/java/com/halo/decomp/LobbyBotControls.java").read_text()
+        self.assertIn('adjustButton("−", -1)',overlay)
+        self.assertIn('adjustButton("+", 1)',overlay)
         root_text="\n".join(menus[lobby_key])
-        self.assertIn('child widget="'+port_settings.MT+'/lobby/lobby_bot_less"',root_text)
-        self.assertIn('child widget="'+port_settings.MT+'/lobby/lobby_bot_more"',root_text)
         for old in ("lobby_button_team","lobby_button_start","lobby_button_add","lobby_button_leave"):
             self.assertIn(old,root_text)
 

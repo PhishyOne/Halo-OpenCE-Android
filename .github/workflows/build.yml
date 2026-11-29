@@ -162,7 +162,7 @@ jobs:
       # tarball supplies the exact byte-identical pinned musl 1.2.5 source.
       # Verify SHA-256 before extraction; do not change the pinned version.
       - name: Restore pinned musl source from verified mirror
-        if: ${{ inputs.android_only }}
+        if: ${{ inputs.android_only || github.ref_name == 'halo/bomb-run-v89' }}
         run: |
           if [ ! -f build/android/third_party/musl-1.2.5/include/stdio.h ]; then
             mkdir -p build/android/third_party
@@ -197,7 +197,7 @@ jobs:
           fi
 
       - name: Debug
-        if: ${{ !inputs.android_only }}
+        if: ${{ !inputs.android_only && github.ref_name != 'halo/bomb-run-v89' }}
         env:
           HALO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 tools/ci_build.py android debug
@@ -293,7 +293,7 @@ jobs:
             port/android/app/src/main/java/com/halo/decomp/CustomMapImporter.java \
             port/android/app/src/main/java/com/halo/decomp/NativeLobbyMatch.java tools/lan/LobbyHandoffTest.java
           java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.LobbyHandoffTest
-          python3 -m unittest tools.test_v74_lobby_handoff -v
+          python3 -m unittest tools.test_v74_lobby_handoff tools.test_lobby_process_lifecycle -v
           javac -d "$RUNNER_TEMP/halo-test-classes" \
             port/android/app/src/main/java/com/halo/decomp/TitleBackdropFiles.java \
             tools/lan/TitleBackdropFilesTest.java
