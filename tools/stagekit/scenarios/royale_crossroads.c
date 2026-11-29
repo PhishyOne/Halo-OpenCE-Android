@@ -9,6 +9,13 @@ struct vehicle_site { char const *kind; float position[3]; float yaw; };
 struct cell { float bounds[6]; long count; };
 struct paint { char const *name; unsigned long rgb; long count; };
 struct mesh_cluster { long first_cell, cell_count, first_group, group_count; };
+/* structures.c's planar fog prefix; the public header exposes gameplay only. */
+struct island_water_fog {
+    word flags,pad; real animation_distance; byte unused08[0x50];
+    real maximum_density; byte unused5C[4]; real maximum_distance;
+    byte unused64[4]; real maximum_depth; byte unused6C[0xC]; real_rgb_color color;
+};
+typedef char island_fog_color_check[offsetof(struct island_water_fog,color)==0x78?1:-1];
 #include "orchard_mesh.inc"
 
 struct ce_vertex { float xyz[3], normal[3], binormal[3], tangent[3], uv[2]; };
@@ -223,6 +230,13 @@ static void make_ground(struct structure_bsp *bsp)
     long handle = cache_tag_new(FOG_TAG, NONE, NONE, "orchard\\millwater", 0x18C, &data);
     fog = data;
     fog->flags = 1;
+    {
+        struct island_water_fog *water_fog=data;
+        water_fog->maximum_density=.8f;
+        water_fog->maximum_distance=20.f;
+        water_fog->maximum_depth=3.f;
+        water_fog->color=(real_rgb_color){{.15f,.30f,.35f}};
+    }
     cache_reference(&palette->fog, handle);
     region->weather_palette_index = NONE;
     water->runtime_material_type = _material_water;
