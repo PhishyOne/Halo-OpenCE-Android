@@ -39,6 +39,7 @@ scenarios place (props.c), and a scenario itself (scenarios/).
 #undef strlen
 #undef strcpy
 #undef strcmp
+#undef strncmp
 #undef memcpy
 #undef memcmp
 #undef memset

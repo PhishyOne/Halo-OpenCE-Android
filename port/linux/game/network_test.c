@@ -91,6 +91,7 @@ Called from the main loop every frame (main.c).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "launcher_match_presets.h"
 
 /* the platform layer's (port/linux/src/port_config.c) */
 const char *config_string(char const *name);
@@ -1654,7 +1655,7 @@ void network_test_update(
 				{
 					struct game_variant_options options;
 					/* (one of OpenCE's gametypes by its name: game_modes.c) */
-					boolean opence = game_modes_gametype_by_name(variant_name, &variant, &options);
+					boolean opence = launcher_match_preset_build(variant_name, &variant, &options);
 
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */

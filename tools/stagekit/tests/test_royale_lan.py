@@ -34,12 +34,14 @@ def test_host_insertion_and_circle_reach_guest(stagekit,tmp_path):
         assert 'Halo Royale: host map active; storm 1' in host.log
         assert 'client host projection landed 0 elimination 1' in guest.log,guest.tails()
         assert 'client host projection landed 1 elimination 1' in guest.log,guest.tails()
-        assert 'client seat 1 insertion phase 2' in guest.log,guest.tails()
+        local=re.findall(r'\| local (\d+) camera',guest.log)
+        assert local,guest.tails()
+        assert f'client seat {local[-1]} insertion phase 2' in guest.log,guest.tails()
         assert 'Zone 1 closes in' in host.log and 'Zone 1 closes in' in guest.log
         finish=re.search(r'host map active; storm 1, finish ([-.\d]+) ([-.\d]+)',host.log)
         assert finish and f'finish {finish[1]} {finish[2]}' in guest.log
         assert 'EXCEPTION' not in host.debug+guest.debug
-        assert host.deaths(0)==guest.deaths(0)==0
+        assert host.deaths(0)==guest.deaths(int(local[-1]))==0
     finally:
         for game in games:
             if game.poll() is None:game.kill()
