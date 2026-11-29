@@ -157,7 +157,9 @@ class Sector:
         z = elevation(x,y)
         self.box('bark',x-.26,y-.26,z,.52,.52,h*.76,False)
         self.solids.append((x-.26,y-.26,z,.52,.52,6.0 if pine else 4.0))
-        n=7
+        # Six-sided canopies keep the full island below the engine's 32,768
+        # cluster surface-reference limit without removing trees or interiors.
+        n=6
         for k in range(2):
             radius=(2.45 if pine else 2.65)*(1-.25*k)*rng.uniform(.9,1.1)
             mid=z+h*(.43+.26*k)
@@ -344,6 +346,9 @@ def grass_texture():
 
 def write_include(path):
     s=build()
+    references = sum(map(len, s.faces.values())) + 3 * len(s.faces)
+    if references > 32768:
+        raise ValueError(f'Island exceeds the cluster surface-reference budget: {references}/32768')
     def point(p): return '{'+','.join(f'{v:.5f}' for v in p)+'}'
     with Path(path).open('w') as f:
         s.ground.write_include(f)

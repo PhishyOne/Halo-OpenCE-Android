@@ -1147,10 +1147,19 @@ void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
 {
+	boolean fixture_shell;
+
 	if (!network_test.checked)
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)
 		return;
+	/* Asset-free native tests boot a StageKit solo chamber instead of a
+	retail title map. Only this debug host/join path treats it as the shell;
+	the real multiplayer map and network state still load normally. */
+	fixture_shell = !main_menu_loaded && game_in_progress() && !game_engine_running() &&
+		(network_test.mode == _network_test_host || network_test.mode == _network_test_join) &&
+		tag_loaded('bipd', "stagekit\\biped") != NONE;
+	if (fixture_shell) main_menu_loaded = TRUE;
 
 	/* debug.network_test_chat: each client's player types "gg ez" on the
 	text chat's on-screen keyboard 32 seconds on, as a controller does, and
@@ -1594,7 +1603,21 @@ void network_test_update(
 			}
 			else
 			{
-				player_ui_fast_setup_network_server();
+				if (fixture_shell)
+				{
+					ui_widgets_close_all();
+					dispose_global_network_game_server();
+					dispose_global_network_game_client();
+					game_connection_set(_game_connection_local);
+					game_engine_playlist_initialize();
+					network_game_accept_remote_connections(TRUE);
+					if (create_global_network_game_server() && create_global_network_game_client())
+					{
+						game_engine_playlist_begin();
+						game_connection_set(_game_connection_network_server);
+					}
+				}
+				else player_ui_fast_setup_network_server();
 				platform_log("network test: hosting %s", network_test.map_name);
 				/* (in the server browser, as Create Game > Internet's PUBLIC) */
 				if (network_test.public_game)

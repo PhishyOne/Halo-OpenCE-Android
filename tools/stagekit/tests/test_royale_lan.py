@@ -15,13 +15,16 @@ def test_host_insertion_and_circle_reach_guest(stagekit,tmp_path):
         (folder/'maps/ui.map').write_bytes(struct.pack('<II',runner.MAP_HEADER_SIGNATURE,runner.XBOX_MAP_VERSION))
     subprocess.run([str(stagekit),'royale_crossroads',str(folders[0]/'custom_maps/void.map'),'--multiplayer'],check=True)
     shutil.copyfile(folders[0]/'custom_maps/void.map',folders[1]/'custom_maps/void.map')
+    subprocess.run([str(stagekit),'walk',str(folders[0]/'custom_maps/bootstrap.map')],check=True)
+    shutil.copyfile(folders[0]/'custom_maps/bootstrap.map',folders[1]/'custom_maps/bootstrap.map')
     games=[]
     try:
         settings=runner.cue_settings([],18)
+        bootstrap='map_name custom_maps\\bootstrap\n'
         games.append(runner.launch(folders[0],'echo419-jump','127.33.0.10','127.33.0.11',
-            r'host:custom_maps\void:elimination',HALO_NETWORK_TEST_START='8',HALO_BOTS_SYSTEM_LINK='16',**settings))
+            r'host:custom_maps\void:elimination',init=bootstrap,HALO_NETWORK_TEST_START='8',HALO_BOTS_SYSTEM_LINK='16',**settings))
         games.append(runner.launch(folders[1],'echo419-wait','127.33.0.11','127.33.0.10',
-            'join',HALO_NETWORK_TEST_START='8',**settings))
+            'join',init=bootstrap,HALO_NETWORK_TEST_START='8',**settings))
         start=runner.play_slice(folders[0]/'game.log',118,games)
         host=runner.session(folders[0],start,118)
         guest=runner.session(folders[1],start,118)
