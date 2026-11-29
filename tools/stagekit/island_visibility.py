@@ -2,7 +2,7 @@
 import math
 from collections import defaultdict
 
-GRID = 4
+GRID = 8
 
 
 def cluster_index(x, y, half=4000):
@@ -17,8 +17,6 @@ def partition(faces, half=4000):
         raise ValueError('Island exceeds the engine surface bit vector')
     materials = []
     for index, material in enumerate(faces.values()):
-        if len(material) * 3 > 65535:
-            raise ValueError('A material exceeds its 16-bit vertex indices')
         materials.extend([index] * len(material))
     assigned = [[] for _ in range(GRID * GRID)]
     for index, tri in enumerate(triangles):

@@ -9,6 +9,7 @@ and places them in the scenario. Each value says where it comes from
 /* ---------- headers */
 
 #include "stagekit.h"
+#include <stdlib.h>
 
 /* ---------- constants */
 
@@ -137,53 +138,102 @@ static real box_reach(
 
 /* a collision model of one node: a solid box (bounds in its object's space),
 whose bsp is the one its region's permutation picks (one region, one permutation) */
-static long box_collision_model(
-	char const *name,
-	real_rectangle3d const *bounds)
+/* Each convex part has its own ordinary collision node and BSP. The shared
+   render model supplies matching identity transforms; no DAG or enlarged limits. */
+static long solid_collision_model(char const *name,real_rectangle3d const *bounds,
+                                  real_rectangle3d const *boxes,long count)
 {
-	struct collision_model *model;
-	struct collision_node *node;
-	struct collision_bsp *box;
-	struct damage_region *region;
-	struct damage_permutation *permutation;
-	void *data;
-	long handle = cache_tag_new(FOURCC('c', 'o', 'l', 'l'), NONE, NONE, name, sizeof(struct collision_model), &data);
-
-	model = data;
-	node = cache_block(&model->nodes, 1, sizeof(*node));
-	strcpy(node->name, "root"); /* matches the render model's only node */
-	region = cache_block(&model->resistance.regions, 1, sizeof(*region));
-	permutation = cache_block(&region->permutations, 1, sizeof(*permutation));
-	strcpy(region->name, "box");
-	strcpy(permutation->name, "default");
-	model->resistance.indirect_damage_material_index = NONE;
-	node->region_index = 0;
-	node->parent_node_index = node->next_sibling_node_index = node->first_child_node_index = NONE;
-	box = cache_block(&node->bsps, 1, sizeof(*box));
-	box_build(box, cache_block, bounds, TRUE);
-	model->pathfinding_box = *bounds;
-	return handle;
+ struct collision_model *model;struct collision_node *nodes;
+ struct damage_region *region;struct damage_permutation *permutation;
+ void *data;long i,total=count?count:1;
+ long handle=cache_tag_new(FOURCC('c','o','l','l'),NONE,NONE,name,sizeof(*model),&data);
+ model=data;nodes=cache_block(&model->nodes,total,sizeof(*nodes));
+ region=cache_block(&model->resistance.regions,1,sizeof(*region));
+ permutation=cache_block(&region->permutations,1,sizeof(*permutation));
+ strcpy(region->name,"box");strcpy(permutation->name,"default");
+ model->resistance.indirect_damage_material_index=NONE;
+ for(i=0;i<total;i++) {
+  struct collision_bsp *box;
+  if(i)sprintf(nodes[i].name,"part_%ld",i);else strcpy(nodes[i].name,"root");
+  nodes[i].region_index=0;nodes[i].parent_node_index=i?0:NONE;
+  nodes[i].first_child_node_index=i==0&&total>1?1:NONE;
+  nodes[i].next_sibling_node_index=i&&i+1<total?(short)(i+1):NONE;
+  box=cache_block(&nodes[i].bsps,1,sizeof(*box));
+  box_build(box,cache_block,count?&boxes[i]:bounds,TRUE);
+ }
+ model->pathfinding_box=*bounds;return handle;
 }
 
-static long obstacle_definition(char const *name, real_rectangle3d const *bounds)
+static long solid_empty_model(void)
+{
+ static long handle=NONE;
+ struct model *render;struct model_node *nodes;
+ struct model_region *region;struct model_region_permutation *permutation;
+ void *data;long i;
+ if(handle!=NONE)return handle;
+ handle=cache_tag_new(FOURCC('m','o','d','2'),NONE,NONE,"orchard\\collision_roots",sizeof(*render),&data);
+ render=data;nodes=cache_block(&render->nodes,48,sizeof(*nodes));
+ for(i=0;i<48;i++) {
+  if(i)sprintf(nodes[i].name,"part_%ld",i);else strcpy(nodes[i].name,"root");
+  nodes[i].parent_node_index=i?0:NONE;nodes[i].first_child_node_index=i==0?1:NONE;
+  nodes[i].next_sibling_node_index=i&&i+1<48?(short)(i+1):NONE;
+  nodes[i].default_rotation.w=1.f;nodes[i].runtime_default_inverse_matrix.scale=1.f;
+  nodes[i].runtime_default_inverse_matrix.forward.i=1.f;nodes[i].runtime_default_inverse_matrix.left.j=1.f;
+  nodes[i].runtime_default_inverse_matrix.up.k=1.f;
+ }
+ region=cache_block(&render->regions,1,sizeof(*region));strcpy(region->name,"box");
+ permutation=cache_block(&region->permutations,1,sizeof(*permutation));strcpy(permutation->name,"default");
+ cache_block(&render->geometries,1,sizeof(struct model_geometry));return handle;
+}
+
+static long scenery_definition(char const *name, real_rectangle3d const *bounds, long model_handle,long render_handle)
 {
 	struct object_definition *scenery;
-	long model_handle, scenery_handle;
+	long scenery_handle;
 	void *data;
 
-	model_handle = box_collision_model(name, bounds);
 
 	/* The Custom Edition scenery root extends the gameplay object with padding. */
 	scenery_handle = cache_tag_new(FOURCC('s', 'c', 'e', 'n'), FOURCC('o', 'b', 'j', 'e'), NONE, name,
 		0x1FC, &data);
 	scenery = data;
 	scenery->object.type = _object_type_scenery;
-	cache_reference(&scenery->object.model, prop_empty_model());
+	cache_reference(&scenery->object.model, render_handle);
 	cache_reference(&scenery->object.collision_model, model_handle);
 	/* (round the box, a little past its farthest corner) */
 	scenery->object.bounding_radius = box_reach(bounds) + 0.1f;
 
 	return scenery_handle;
+}
+
+static long box_collision_model(char const *name,real_rectangle3d const *bounds)
+{ return solid_collision_model(name,bounds,NULL,0); }
+static long obstacle_definition(char const *name,real_rectangle3d const *bounds)
+{ return scenery_definition(name,bounds,box_collision_model(name,bounds),prop_empty_model()); }
+
+void prop_solid_groups(struct stage *stage,struct stage_solid_group const *groups,int count,float const boxes[][6])
+{
+ struct scenario_object_palette_entry *palette=cache_block(&stage->scenario->scenery_palette,count,sizeof(*palette));
+ struct scenery_placement *placements=cache_block(&stage->scenario->scenery,count,sizeof(*placements));
+ int i,j,k;
+ for(i=0;i<count;i++) {
+  char name[48];long model;
+  real_rectangle3d bounds;
+  real_rectangle3d *parts=malloc(groups[i].count*sizeof(*parts));
+  for(k=0;k<3;k++){bounds.n[2*k]=1e10f;bounds.n[2*k+1]=-1e10f;}
+  for(j=0;j<groups[i].count;j++)for(k=0;k<3;k++) {
+   float const *b=boxes[groups[i].first+j];
+   parts[j].n[2*k]=(b[k]-groups[i].origin[k])/3.048f;
+   parts[j].n[2*k+1]=(b[k]+b[k+3]-groups[i].origin[k])/3.048f;
+   bounds.n[2*k]=MIN(bounds.n[2*k],parts[j].n[2*k]);
+   bounds.n[2*k+1]=MAX(bounds.n[2*k+1],parts[j].n[2*k+1]);
+  }
+  sprintf(name,"orchard\\region_%d",i);
+  model=solid_collision_model(name,&bounds,parts,groups[i].count);free(parts);
+  cache_reference(&palette[i].reference,scenery_definition(name,&bounds,model,solid_empty_model()));
+  placements[i].object.name_index=NONE;placements[i].object.palette_entry_index=(short)i;
+  for(k=0;k<3;k++)placements[i].object.position.n[k]=groups[i].origin[k]/3.048f;
+ }
 }
 
 void prop_obstacle(struct stage *stage, char const *name, real_rectangle3d const *bounds,

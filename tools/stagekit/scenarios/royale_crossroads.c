@@ -7,7 +7,7 @@
 struct map_point { char const *name; float position[3]; };
 struct vehicle_site { char const *kind; float position[3]; float yaw; };
 struct cell { float bounds[6]; long count; };
-struct paint { char const *name; unsigned long rgb; long count; };
+struct paint { char const *name; unsigned long rgb; long count,pixel_first,size,vertex_first,vertex_count; };
 struct mesh_cluster { long first_cell, cell_count, first_group, group_count; };
 /* structures.c's planar fog prefix; the public header exposes gameplay only. */
 struct island_water_fog {
@@ -16,9 +16,8 @@ struct island_water_fog {
     byte unused64[4]; real maximum_depth; byte unused6C[0xC]; real_rgb_color color;
 };
 typedef char island_fog_color_check[offsetof(struct island_water_fog,color)==0x78?1:-1];
-#include "orchard_mesh.inc"
-
 struct ce_vertex { float xyz[3], normal[3], binormal[3], tangent[3], uv[2]; };
+#include "orchard_mesh.inc"
 struct subcluster { real_rectangle3d bounds; struct tag_block surfaces; };
 /* structure_visibility.c's standard 0x40-byte portal. */
 struct island_portal {
@@ -35,10 +34,12 @@ static long paint_shader(struct paint const *paint)
 	struct bitmap_data *image;
 	struct bitmap_group_sequence *sequence;
 	struct shader *shader;
-	boolean grass = !strcmp(paint->name, "meadow");
-    long bytes = grass ? sizeof(grass_pixels) : sizeof(unsigned long);
-    unsigned long *swatch = cache_bsp_allocate(bytes);
+	long mip=paint->size,bytes=0;
+    unsigned long *swatch;
 	long texture, handle;
+
+    while(mip) {bytes+=mip*mip*sizeof(unsigned long);mip>>=1;}
+    swatch = cache_bsp_allocate(bytes);
 	sprintf(name, "orchard\\%s", paint->name);
 	texture = cache_tag_new(FOURCC('b','i','t','m'), NONE, NONE, name, sizeof(*bitmap), &data);
 	bitmap = data;
@@ -48,48 +49,38 @@ static long paint_shader(struct paint const *paint)
 	image = cache_block(&bitmap->bitmaps, 1, sizeof(*image));
 	image->signature = FOURCC('b','i','t','m');
 	image->depth = 1;
-    image->width = image->height = grass ? 128 : 1;
-    image->mipmap_count = grass ? 7 : 0;
+    image->width = image->height = (short)paint->size;
+    image->mipmap_count = 0;
+    for(mip=paint->size;mip>1;mip>>=1)image->mipmap_count++;
 	image->format = 11; /* A8R8G8B8, linear texels */
 	image->flags = 1;
 	image->tag_index = texture;
 	image->cache_block_index = NONE;
 	image->pixels_offset = cache_bsp_file_offset(swatch);
 	image->pixels_size = bytes;
-    if (grass) memcpy(swatch, grass_pixels, bytes);
-    else *swatch = 0xff000000 | paint->rgb;
+    memcpy(swatch,material_pixels+paint->pixel_first,bytes);
 	/* shader_environment and its diffuse base map (tag_schema_render.c). */
 	handle = cache_tag_new(FOURCC('s','e','n','v'), FOURCC('s','h','d','r'), NONE, name, 0x344, &data);
 	shader = data;
 	shader->base.type = 3;
     shader->base.physics.material_type = !strcmp(paint->name, "concrete") ? _material_stone : _material_dirt;
 	cache_reference((struct tag_reference *)((byte *)data + 0x88), texture);
+    if(!strcmp(paint->name,"meadow")) {
+        void *detail_data;
+        struct bitmap_group *detail;struct bitmap_data *pixels;
+        struct bitmap_group_sequence *seq;
+        unsigned long *texels=cache_bsp_allocate(sizeof(terrain_detail_pixels));
+        long detail_handle=cache_tag_new(FOURCC('b','i','t','m'),NONE,NONE,"orchard\\grass_detail",sizeof(*detail),&detail_data);
+        detail=detail_data;seq=cache_block(&detail->sequences,1,sizeof(*seq));seq->bitmap_count=1;
+        pixels=cache_block(&detail->bitmaps,1,sizeof(*pixels));pixels->signature=FOURCC('b','i','t','m');
+        pixels->width=pixels->height=128;pixels->depth=1;pixels->mipmap_count=7;
+        pixels->format=11;pixels->flags=1;pixels->tag_index=detail_handle;pixels->cache_block_index=NONE;
+        pixels->pixels_offset=cache_bsp_file_offset(texels);pixels->pixels_size=sizeof(terrain_detail_pixels);
+        memcpy(texels,terrain_detail_pixels,sizeof(terrain_detail_pixels));
+        *(real *)((byte *)data+0xB4)=4000.f;
+        cache_reference((struct tag_reference *)((byte *)data+0xB8),detail_handle);
+    }
 	return handle;
-}
-
-static void write_face(struct ce_vertex *v, float const points[3][3])
-{
-	float edge[3], side[3], normal[3], length, tangent_length;
-	int i, k;
-	for (k=0; k<3; ++k) {
-		edge[k] = points[1][k]-points[0][k];
-		side[k] = points[2][k]-points[0][k];
-	}
-	for (k=0; k<3; ++k)
-		normal[k] = edge[(k+1)%3]*side[(k+2)%3] - edge[(k+2)%3]*side[(k+1)%3];
-	length = square_root(normal[0]*normal[0]+normal[1]*normal[1]+normal[2]*normal[2]);
-	tangent_length = square_root(edge[0]*edge[0]+edge[1]*edge[1]+edge[2]*edge[2]);
-	for (k=0; k<3; ++k) { normal[k] /= length; edge[k] /= tangent_length; }
-	for (i=0; i<3; ++i) {
-        v[i].uv[0] = points[i][0]/4.f;
-        v[i].uv[1] = points[i][1]/4.f;
-		for (k=0; k<3; ++k) {
-			v[i].xyz[k] = points[i][k]/3.048f;
-			v[i].normal[k] = normal[k];
-			v[i].tangent[k] = edge[k];
-			v[i].binormal[k] = normal[(k+1)%3]*edge[(k+2)%3] - normal[(k+2)%3]*edge[(k+1)%3];
-		}
-	}
 }
 
 static long portal_plane(struct structure_bsp *bsp, int axis, float edge)
@@ -109,7 +100,8 @@ static void make_visibility(struct structure_bsp *bsp)
     struct structure_cluster template = *(struct structure_cluster *)bsp->clusters.address;
     struct structure_cluster *clusters = cache_bsp_block(&bsp->clusters,ORCHARD_CLUSTER_COUNT,sizeof(*clusters));
     struct structure_leaf *leaves = bsp->leaves.address;
-    unsigned long *pvs = cache_bsp_allocate(ORCHARD_CLUSTER_COUNT*sizeof(*pvs));
+    long words=(ORCHARD_CLUSTER_COUNT+31)/32;
+    unsigned long *pvs = cache_bsp_allocate(ORCHARD_CLUSTER_COUNT*words*sizeof(*pvs));
     struct island_portal *portals = cache_bsp_block(&bsp->cluster_portals,
         2*ORCHARD_CLUSTER_GRID*(ORCHARD_CLUSTER_GRID-1),sizeof(*portals));
     long i,cell,face_offset=0,portal_count=0;
@@ -122,7 +114,7 @@ static void make_visibility(struct structure_bsp *bsp)
         struct tag_block *links;
         clusters[i]=template;
         /* The river's water plane must not flood distant buried rooms. */
-        if(!(ORCHARD_WET_CLUSTER_MASK & (1UL<<i))) clusters[i].fog_reference=NONE;
+        if(!ground_wet_clusters[i]) clusters[i].fog_reference=NONE;
         *(short *)(cluster+0xA)=NONE; /* no transition to another BSP */
         sub=cache_bsp_block((struct tag_block *)(cluster+0x34),mesh->cell_count,sizeof(*sub));
         groups=cache_bsp_block((struct tag_block *)(cluster+0x44),mesh->group_count,sizeof(*groups));
@@ -137,11 +129,11 @@ static void make_visibility(struct structure_bsp *bsp)
         }
         links=(struct tag_block *)(cluster+0x5C);
         cache_bsp_block(links,4,sizeof(short));links->count=0;
-        pvs[i]=(1UL<<ORCHARD_CLUSTER_COUNT)-1;
+        for(cell=0;cell<words;cell++)pvs[i*words+cell]=~0UL;
     }
     for(i=0;i<bsp->leaves.count;i++)leaves[i].cluster_index=ground_leaf_clusters[i];
     bsp->cluster_data.address=pvs;
-    bsp->cluster_data.size=ORCHARD_CLUSTER_COUNT*sizeof(*pvs);
+    bsp->cluster_data.size=ORCHARD_CLUSTER_COUNT*words*sizeof(*pvs);
     bsp->sound_cluster_data.size=ORCHARD_CLUSTER_COUNT*(ORCHARD_CLUSTER_COUNT-1)/2;
     bsp->sound_cluster_data.address=cache_bsp_allocate(bsp->sound_cluster_data.size);
     for(i=0;i<ORCHARD_CLUSTER_COUNT;i++) {
@@ -181,7 +173,7 @@ static void make_mesh(struct structure_bsp *bsp)
 {
 	struct structure_lightmap *light = cache_bsp_block(&bsp->lightmaps, 1, sizeof(*light));
 	struct structure_material *mat = cache_bsp_block(&light->materials, NUMBEROF(paints), sizeof(*mat));
-	struct structure_surface *surfaces = cache_bsp_block(&bsp->surfaces, NUMBEROF(triangles), sizeof(*surfaces));
+	struct structure_surface *surfaces = cache_bsp_block(&bsp->surfaces, NUMBEROF(mesh_indices), sizeof(*surfaces));
 	struct structure_collision_material *ground_materials = cache_bsp_block(
         &bsp->collision_materials, 2, sizeof(*ground_materials));
 	long material, face=0, i;
@@ -190,10 +182,10 @@ static void make_mesh(struct structure_bsp *bsp)
 	bsp->default_lighting.ambient_color.red = bsp->default_lighting.ambient_color.green = bsp->default_lighting.ambient_color.blue = 1;
 	for (material=0; material<NUMBEROF(paints); ++material, ++mat) {
 		long count = paints[material].count;
-		struct ce_vertex *v = cache_bsp_allocate(count*3*sizeof(*v));
+		struct ce_vertex *v = cache_bsp_allocate(paints[material].vertex_count*sizeof(*v));
 		long shader = paint_shader(&paints[material]);
         cache_reference(&mat->shader, shader);
-        if (!strcmp(paints[material].name, "meadow") || !strcmp(paints[material].name, "concrete")) {
+        if (!strncmp(paints[material].name, "meadow",6) || !strcmp(paints[material].name, "concrete")) {
             int stone = !strcmp(paints[material].name, "concrete");
             cache_reference(&ground_materials[stone].shader, shader);
             ground_materials[stone].runtime_physics_material_type = stone ? _material_stone : _material_dirt;
@@ -202,16 +194,17 @@ static void make_mesh(struct structure_bsp *bsp)
 		mat->surface_count = count;
 		mat->breakable_surface_index = NONE;
 		mat->lighting = bsp->default_lighting;
-		mat->vertices.count = count*3;
+		mat->vertices.count = paints[material].vertex_count;
 		mat->uncompressed_vertex_data.address = v;
-		mat->uncompressed_vertex_data.size = count*3*sizeof(*v);
+		mat->uncompressed_vertex_data.size = paints[material].vertex_count*sizeof(*v);
+        memcpy(v,mesh_vertices+paints[material].vertex_first,mat->uncompressed_vertex_data.size);
 		for (i=0; i<count; ++i, ++face) {
-			write_face(v+i*3, triangles[face]);
+
 			/* The native environment pass culls counterclockwise faces.
 			   Keep outward lighting normals and submit clockwise indices. */
-			surfaces[face].vertex_indices[0] = i*3;
-			surfaces[face].vertex_indices[1] = i*3+2;
-			surfaces[face].vertex_indices[2] = i*3+1;
+			surfaces[face].vertex_indices[0] = mesh_indices[face][0];
+			surfaces[face].vertex_indices[1] = mesh_indices[face][2];
+			surfaces[face].vertex_indices[2] = mesh_indices[face][1];
 		}
 	}
 }
@@ -293,7 +286,7 @@ static void crossroads_build(struct stage *stage)
 		strcpy(flags[i].name, "echo419_exit");
 		flags[i].position = (real_point3d){{3900.f/3.048f, 1400.f/3.048f, 500.f/3.048f}};
 	}
-    prop_box_batch(stage, solid_shapes, NUMBEROF(solid_shapes), placed_boxes, NUMBEROF(placed_boxes));
+    prop_solid_groups(stage, solid_groups, NUMBEROF(solid_groups), collision_boxes);
     /* Repeatable inspection views use the same world as the playable cache. */
     {
         static struct { char const *name; float x,y,z,yaw,pitch; } const views[] = {

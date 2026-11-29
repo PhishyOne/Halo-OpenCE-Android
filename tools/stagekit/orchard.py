@@ -8,6 +8,9 @@ import millworks
 from island_ground import Ground, elevation, CUTS
 from island_visibility import partition
 import island_districts
+import island_vegetation
+import island_materials
+import island_mesh
 
 COLORS = dict(meadow=0x748351, field=0xaf995f, furrow=0x978551, verge=0x948771,
               road=0x545857, lane=0xb5a184, plaster=0xc3b8a3, brick=0x945e48,
@@ -17,6 +20,7 @@ COLORS = dict(meadow=0x748351, field=0xaf995f, furrow=0x978551, verge=0x948771,
               grass=0x70804f, stripe=0xc0ae74, drum=0x885e4c,
               floorboard=0x96795f, plank=0xa4876d, concrete=0x8b8a83)
 
+COLORS.update(island_materials.COLORS)
 
 # Each clearing accommodates a four-by-four group of landing positions.
 LANDINGS = [
@@ -53,6 +57,7 @@ class Sector:
         self.underground = []
         self.trenches = []
         self.room_count = 0
+        self.tree_centers = []
         self.ground = Ground()
 
     def face(self, mat, *points):
@@ -167,21 +172,26 @@ class Sector:
     def tree(self,x,y,pine,rng):
         h=rng.uniform(8,11) if pine else rng.uniform(5,7)
         z = elevation(x,y)
+        self.tree_centers.append((x,y,z,h))
         self.box('bark',x-.26,y-.26,z,.52,.52,h*.76,False)
         self.solids.append((x-.26,y-.26,z,.52,.52,6.0 if pine else 4.0))
-        # Six-sided canopies keep the full island below the engine's 32,768
-        # cluster surface-reference limit without removing trees or interiors.
-        n=6
-        for k in range(2):
-            radius=(2.45 if pine else 2.65)*(1-.25*k)*rng.uniform(.9,1.1)
-            mid=z+h*(.43+.26*k)
-            ring=[(x+radius*math.cos(i*2*math.pi/n+.31*k),
-                   y+radius*math.sin(i*2*math.pi/n+.31*k),mid+rng.uniform(-.28,.28)) for i in range(n)]
-            for i in range(n):
-                j=(i+1)%n
-                self.face(('needle' if k else 'pine') if pine else ('crown' if k else 'leaf'),
-                          ring[i],ring[j],(x+.18,y,z+h*(.77+.23*k)))
-                self.face('pine' if pine else 'leaf',ring[j],ring[i],(x,y,mid-h*.16))
+        if pine:
+            for k in range(3):
+                radius=(3.2-k*.65)*rng.uniform(.8,1.1);mid=z+h*(.28+k*.20)
+                ring=[(x+radius*math.cos(i*math.tau/5),y+radius*math.sin(i*math.tau/5),mid+rng.uniform(-.3,.3)) for i in range(5)]
+                for i in range(5):
+                    scene_mat='needle' if k==2 else 'pine'
+                    self.face(scene_mat,ring[i],ring[(i+1)%5],(x+.12,y,z+h*(.66+k*.16)))
+                    self.face('pine',ring[(i+1)%5],ring[i],(x,y,mid-.65))
+        else:
+            # Overlapping irregular crowns break the cone silhouette into rounded foliage.
+            for k in range(3):
+                cx=x+(-1.4,1.35,0)[k];cy=y+(.3,.7,-1.0)[k];mid=z+h*(.58+.1*k)
+                radius=rng.uniform(2,3.2);depth=rng.uniform(1.6,2.6)
+                ring=[(cx+radius*math.cos(i*math.tau/5+.5*k),cy+radius*math.sin(i*math.tau/5+.5*k),mid+rng.uniform(-.4,.4)) for i in range(5)]
+                for i in range(5):
+                    self.face('crown' if k==2 else 'leaf',ring[i],ring[(i+1)%5],(cx+.3,cy,mid+depth))
+                    self.face('leaf_dark',ring[(i+1)%5],ring[i],(cx,cy,mid-depth*.7))
 
 
 def countryside(scene):
@@ -233,6 +243,7 @@ def countryside(scene):
 def build():
     s=Sector()
     s.ground.draw(s)
+    s.ground.coast(s)
     s.slab('verge',-300,-6.0,600,12.0,.018)
     s.slab('road',-300,-4.4,600,8.8,.035)
     s.slab('lane',-5,-105,7,101,.027)
@@ -299,7 +310,7 @@ def build():
         s.tree(x,y,True,rng)
     millworks.populate(s)
     island_districts.populate(s, LANDINGS)
-    countryside(s)
+    island_vegetation.populate(s, LANDINGS, [(0,0),(650,0)]+[(x,y) for _,x,y,_ in OUTPOSTS])
     return s
 
 
@@ -374,17 +385,27 @@ def write_include(path):
     def point(p): return '{'+','.join(f'{v:.5f}' for v in p)+'}'
     with Path(path).open('w') as f:
         s.ground.write_include(f)
-        f.write('static const unsigned long grass_pixels[] = {\n')
-        pixels=list(grass_texture())
-        for i in range(0,len(pixels),16):
-            f.write(','.join(hex(v) for v in pixels[i:i+16])+',\n')
-        f.write('};\n')
-        f.write('static const struct paint paints[] = {\n')
-        for name,faces in s.faces.items():
-            f.write('{"%s",0x%06x,%d},\n'%(name,COLORS[name],len(faces)))
-        f.write('};\nstatic const float triangles[][3][3] = {\n')
-        for faces in s.faces.values():
-            for tri in faces: f.write('{'+','.join(map(point,tri))+'},\n')
+        geometry=island_mesh.indexed(s)
+        pixels=[];paints=[];vertex_offset=0
+        for (name,faces),(verts,_) in zip(s.faces.items(),geometry):
+            size,texels=island_materials.texture(name,COLORS[name]);paints.append((name,COLORS[name],len(faces),len(pixels),size,vertex_offset,len(verts)));pixels.extend(texels);vertex_offset+=len(verts)
+        f.write('static const unsigned long material_pixels[] = {\n')
+        for i in range(0,len(pixels),16):f.write(','.join(hex(v) for v in pixels[i:i+16])+',\n')
+        size,detail=island_materials.texture('field',0x808080)
+        f.write('};\nstatic const unsigned long terrain_detail_pixels[] = {\n')
+        for i in range(0,len(detail),16):f.write(','.join(hex(v) for v in detail[i:i+16])+',\n')
+        f.write('};\nstatic const struct paint paints[] = {\n')
+        for row in paints:f.write('{"%s",0x%06x,%d,%d,%d,%d,%d},\n'%row)
+        f.write('};\nstatic const struct ce_vertex mesh_vertices[] = {\n')
+        for vertices,indices in geometry:
+            for v in vertices:
+                attributes=[v[:3],v[3:6],v[6:9],v[9:12],v[12:]]
+                fields=['{'+','.join(f'{q:.5f}f/3.048f' for q in attributes[0])+'}']
+                fields+=['{'+','.join(f'{q:.6f}f' for q in g)+'}' for g in attributes[1:]]
+                f.write('{'+','.join(fields)+'},\n')
+        f.write('};\nstatic const unsigned short mesh_indices[][3] = {\n')
+        for vertices,indices in geometry:
+            for tri in indices:f.write('{'+','.join(map(str,tri))+'},\n')
         f.write('};\nstatic const struct cell cells[] = {\n')
         for bounds,count in cells:
             f.write('{'+point(bounds)+','+str(count)+'},\n')
@@ -394,17 +415,19 @@ def write_include(path):
         for start in range(0,len(groups),128): f.write(','.join(map(str,groups[start:start+128]))+',\n')
         f.write('};\nstatic const struct mesh_cluster mesh_clusters[] = {\n')
         for cluster in clusters: f.write('{'+','.join(map(str,cluster))+'},\n')
-        shapes, boxes = collision_palette(s.solids)
-        if len(boxes)>2000:
-            raise ValueError(f'Island exceeds the ordinary CE scenery placement limit: {len(boxes)}/2000')
-        f.write('};\nstatic const float solid_shapes[][3] = {\n')
-        for shape in shapes: f.write(point(shape)+',\n')
-        f.write('};\nstatic const struct stage_box placed_boxes[] = {\n')
-        for x,y,z,w,d,h in boxes:
-            center=(x+w*.5,y+d*.5,z+h*.5)
-            shape=(max(w,d),min(w,d),h)
-            yaw=math.pi*.5 if w<d else 0
-            f.write('{'+point(center)+','+str(shapes.index(shape))+','+f'{yaw:.9f}'+'},\n')
+        groups=defaultdict(list)
+        for box in s.solids:
+            groups[(int((box[0]+4000)//1000),int((box[1]+4000)//1000))].append(box)
+        chunks=[((cx,cy),boxes[i:i+48]) for (cx,cy),boxes in groups.items() for i in range(0,len(boxes),48)]
+        if len(chunks)>100:raise ValueError('More than 100 stationary collision groups')
+        f.write('};\nstatic const struct stage_solid_group solid_groups[] = {\n')
+        offset=0
+        for (cx,cy),boxes in chunks:
+            origin=(cx*1000-3500,cy*1000-3500,250) # valid air, even when cell center lies inside a hill
+            f.write('{'+point(origin)+','+str(offset)+','+str(len(boxes))+'},\n');offset+=len(boxes)
+        f.write('};\nstatic const float collision_boxes[][6] = {\n')
+        for _,boxes in chunks:
+            for box in boxes:f.write(point(box)+',\n')
         f.write('};\nstatic const struct vehicle_site vehicle_sites[] = {\n')
         for kind,x,y,yaw in millworks.VEHICLES:
             f.write('{"'+kind+'",'+point((x,y,.75))+','+str(math.radians(yaw))+'},\n')

@@ -81,7 +81,7 @@ final class RoyaleMinimap {
         float left = expanded ? (width - size) / 2 : width - Math.max(16, insetRight + 6) - size;
         float top = expanded ? (height - size - 53) / 2 : Math.max(12, insetTop + 6);
         map.set(left, top, left + size, top + size);
-        panel.set(left - 3, top - 3, left + size + 3, map.bottom + (expanded ? 42 : 3));
+        panel.set(left - 3, top - 3, left + size + 3, map.bottom + (expanded ? 42 : 17));
     }
 
     private void load() {
@@ -279,6 +279,8 @@ final class RoyaleMinimap {
         player(c);
         text(c,"N",map.left+4,map.top+12,11,NEXT);
         c.restore();
+        if (!expanded) text(c, data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
+                map.left + 4, map.bottom + 12, 9, NEXT);
 
         int state = (int)data[0], seconds = (int)data[2];
         String clock = String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);

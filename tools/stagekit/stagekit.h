@@ -31,6 +31,10 @@ scenarios place (props.c), and a scenario itself (scenarios/).
 
 
 /* (cseries.h and the port's stdio.h name their own; the C library's here) */
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
 #undef printf
 #undef fprintf
 #undef snprintf
@@ -73,6 +77,9 @@ struct stagekit_scenario
 	real half_width;
 	unsigned long bsp_reserve;
 };
+
+struct stage_solid_group { float origin[3]; long first,count; };
+void prop_solid_groups(struct stage *stage, struct stage_solid_group const *groups, int count, float const boxes[][6]);
 
 /* ---------- prototypes/CACHE.C */
 

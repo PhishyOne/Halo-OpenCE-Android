@@ -36,20 +36,19 @@ def test_baked_mesh_matches_authored_sector(stagekit, tmp_path):
     assert n == len(scene.faces)
     for i, faces in enumerate(scene.faces.values()):
         mat = material + 256*i
-        assert struct.unpack_from('<I', data, mat+0xb4)[0] == 3*len(faces)
+        assert 0 < struct.unpack_from('<I', data, mat+0xb4)[0] <= 3*len(faces)
         v = 0x800 + struct.unpack_from('<I', data, mat+0xd8+12)[0] - base
         for j, tri in enumerate(faces):
-            assert struct.unpack_from('<3H', data, surfaces) == (3*j, 3*j+2, 3*j+1)
+            indices=struct.unpack_from('<3H', data, surfaces)
             surfaces += 6
-            for point in tri:
-                xyz = struct.unpack_from('<3f', data, v)
+            for point,index in zip(tri,(indices[0],indices[2],indices[1])):
+                xyz = struct.unpack_from('<3f', data, v+56*index)
                 # The generated C first rounds metre coordinates to five
                 # decimals and float32, then divides by a float32 unit scale.
                 def f32(value):
                     return struct.unpack('<f', struct.pack('<f', value))[0]
                 expected = [f32(f32(float(f'{a:.5f}'))/f32(3.048)) for a in point]
                 assert xyz == tuple(expected)
-                v += 56
 
 
 def test_barn_entry_and_vehicle_lane_are_open():

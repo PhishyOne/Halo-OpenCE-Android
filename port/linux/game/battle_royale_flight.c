@@ -516,16 +516,16 @@ boolean battle_royale_insertion_camera(short local, struct observer_command *com
  parent=unit->object.parent_object_index==NONE?NULL:object_try_and_get(unit->object.parent_object_index);
  anchor=parent?parent->object.position:unit->object.position;
  if(!battle_royale_camera_heading(&heading)) heading=unit->object.forward;
- if(!active[local]) {yaw[local]=(real)atan2(heading.j,heading.i);pitch[local]=-.60f;active[local]=TRUE;}
+ if(!active[local]) {yaw[local]=(real)atan2(heading.j,heading.i);pitch[local]=-.95f;active[local]=TRUE;}
  yaw[local]+=player_control_port_debug_facing[local].yaw;
- pitch[local]=PIN(pitch[local]+player_control_port_debug_facing[local].pitch,-1.20f,-.35f);
+ pitch[local]=PIN(pitch[local]+player_control_port_debug_facing[local].pitch,-1.40f,-.35f);
  angle.yaw=yaw[local];angle.pitch=0;
  vector3d_from_euler_angles2d(&heading,&angle);
  side.i=-heading.j;side.j=heading.i;side.k=0;
  csmemset(command,0,sizeof(*command));
  command->focus_position=anchor;
- command->focus_position.x+=-35.f*heading.i+18.f*side.i;
- command->focus_position.y+=-35.f*heading.j+18.f*side.j;
+ command->focus_position.x+=35.f*heading.i+18.f*side.i;
+ command->focus_position.y+=35.f*heading.j+18.f*side.j;
  command->focus_position.z+=10.f;
  bsp=global_structure_bsp_get();
  if(bsp) for(i=0;i<3;i++) command->focus_position.n[i]=PIN(command->focus_position.n[i],bsp->world_bounds.n[2*i]+2.f,bsp->world_bounds.n[2*i+1]-2.f);

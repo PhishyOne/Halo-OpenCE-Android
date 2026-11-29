@@ -127,7 +127,7 @@ def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO):
     for cluster in clusters:
         cluster.sky = 0  # the StageKit fixture has no sky; the playable scenario has one
     bsp.serialize(filepath=files[BSP], temp=False, backup=False)
-    return (expected - {STAGE}) | {scenario_path + '.scenario'}
+    return (expected - {STAGE, EMPTY_MODEL}) | {scenario_path + '.scenario'}
 
 
 def private_map(geometry, stock, sky, output):

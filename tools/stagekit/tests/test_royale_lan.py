@@ -42,6 +42,24 @@ def test_host_insertion_and_circle_reach_guest(stagekit,tmp_path):
         assert finish and f'finish {finish[1]} {finish[2]}' in guest.log
         assert 'EXCEPTION' not in host.debug+guest.debug
         assert host.deaths(0)==guest.deaths(int(local[-1]))==0
+        # Read the real observer on both machines: while aboard it clears the
+        # hull and sits above the rider; landing restores the ordinary view.
+        for session in (host, guest):
+            samples = []
+            for line in session.log.splitlines():
+                camera = re.search(r'\| local (\d+) camera \(([-.\d]+) ([-.\d]+) ([-.\d]+)\)', line)
+                if not camera:
+                    continue
+                player = re.search(r'player '+camera[1]+r': \(([-.\d]+) ([-.\d]+) ([-.\d]+)\)', line)
+                if player:
+                    samples.append((tuple(map(float, player.groups())), tuple(map(float, camera.groups()[1:]))))
+            assert len(samples) > 3, session.tails()
+            for player, camera in samples[:3]:
+                assert player[2] > 150
+                assert sum((camera[k]-player[k])**2 for k in (0, 1)) > 20**2
+                assert 8 < camera[2]-player[2] < 13
+            player, camera = samples[-1]
+            assert player[2] < 80 and sum((a-b)**2 for a, b in zip(player, camera)) < 4**2
     finally:
         for game in games:
             if game.poll() is None:game.kill()
