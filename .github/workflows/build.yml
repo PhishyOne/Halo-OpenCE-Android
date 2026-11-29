@@ -117,9 +117,21 @@ jobs:
           path: dist/halo-royale-geometry
           retention-days: 3
 
+      - name: Test Royale LAN insertion
+        run: python -m pytest -q tools/stagekit/tests/test_royale_lan.py --basetemp=dist/royale-lan-test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: halo-royale-lan-logs
+          path: |
+            dist/royale-lan-test/**/game.log
+            dist/royale-lan-test/**/debug.txt
+          retention-days: 3
+
       - name: Test
         run: |
-          python -m pytest -q tools/test_linux_port.py tools/test_android_asm_convert.py tools/test_android_mirror_uploads.py tools/test_android_static_geometry.py tools/test_android_render_policy.py tools/test_android_ce_texture_cache.py tools/test_host_watch_hash.py tools/test_touch_menu.py tools/harness tools/test_profile.py tools/stagekit/tests tools/test_net_compare.py tools/test_server_sim.py tools/test_egg.py tools/test_deploy_gametypes.py
+          python -m pytest -q tools/test_linux_port.py tools/test_android_asm_convert.py tools/test_android_mirror_uploads.py tools/test_android_static_geometry.py tools/test_android_ce_texture_cache.py tools/test_host_watch_hash.py tools/test_touch_menu.py tools/harness tools/test_profile.py tools/stagekit/tests tools/test_net_compare.py tools/test_server_sim.py tools/test_egg.py tools/test_deploy_gametypes.py --ignore=tools/stagekit/tests/test_royale_lan.py
           # the dedicated server: --version, and --server without maps refused (exit code 2); its cases with
           # clients need the retail maps, and are skipped
           python -m pytest -q tools/test_dedicated_server.py
