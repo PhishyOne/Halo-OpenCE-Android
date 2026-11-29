@@ -509,6 +509,10 @@ final class LanBoardUi {
         begin(Page.VIDEOS, (selectedName == null ? "PLAYER" : selectedName) + " / VIDEOS",
             mine ? "SAVED ON THIS PHONE" : "STREAM OVER LAN • NO LOCAL COPY", this::buildPlayer);
         if (mine) {
+            panel.addView(text(activity.getSharedPreferences("reel_settings", android.app.Activity.MODE_PRIVATE)
+                .getString("last_recording_status", "No recording status reported yet."),
+                12, HaloTheme.MUTED, false));
+            action(panel, "RECORDING STATUS / SAVE REPORT", activity::showRecordingStatus);
             action(panel, "MANAGE LOCAL RECORDINGS", () ->
                 HaloReelGallery.manage(activity, root, () -> {
                     if (!closed && visible && page == Page.VIDEOS && mine) buildVideos();

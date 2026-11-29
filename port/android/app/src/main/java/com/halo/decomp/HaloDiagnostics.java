@@ -186,6 +186,19 @@ final class HaloDiagnostics {
         }
         report.append("\n## Recording event history\n");
         report.append(RecordingLog.report(root));
+        report.append("\n## Recording file inventory\n");
+        File recordings = new File(root, "reels");
+        File[] videos = recordings.isDirectory() && !Files.isSymbolicLink(recordings.toPath())
+            ? recordings.listFiles(file -> Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                && file.getName().matches("(?:session-[0-9]{13}\\.mp4(?:\\.pending)?|(?:reel|ending)-[0-9a-f]{32}\\.mp4)"))
+            : null;
+        if (videos == null || videos.length == 0) report.append("(No completed or pending recordings.)\n");
+        else {
+            java.util.Arrays.sort(videos, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (int i = 0; i < Math.min(videos.length, MAX_FILE_NAMES); i++)
+                report.append(videos[i].getName()).append(" (").append(videos[i].length()).append(" bytes)\n");
+            if (videos.length > MAX_FILE_NAMES) report.append("... more recordings omitted\n");
+        }
         report.append("\nNo config.toml, credentials, or map contents included.\n");
         byte[] bytes = report.toString().getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 128 * 1024)

@@ -373,6 +373,25 @@ public class LauncherActivity extends Activity {
         startActivityForResult(save, PICK_REEL_EXPORT);
     }
 
+    void showRecordingStatus() {
+        SharedPreferences settings = getSharedPreferences("reel_settings", MODE_PRIVATE);
+        String status = settings.getString("last_recording_status", "No recording status reported yet.");
+        String detail = "Record matches: " + (settings.getBoolean("record_opt_in", false) ? "ON" : "OFF")
+            + "\nKeep full recording: " + (settings.getBoolean("keep_full_match", false) ? "ON" : "OFF")
+            + "\n\n" + status
+            + "\n\nSave a report to inspect recording startup, encoder failures and saved files.";
+        new HaloDialog.Builder(this).setTitle("RECORDING STATUS").setMessage(detail)
+            .setPositiveButton("SAVE REPORT", (dialog, which) -> {
+                Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                save.addCategory(Intent.CATEGORY_OPENABLE);
+                save.setType("text/plain");
+                save.putExtra(Intent.EXTRA_TITLE, "Halo-Diagnostics-" +
+                    new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US)
+                        .format(new java.util.Date()) + ".txt");
+                startActivityForResult(save, SAVE_DIAGNOSTICS);
+            }).setNegativeButton("CLOSE", null).show();
+    }
+
     private void exportReelToDocument(Uri destination, String name) {
         new Thread(() -> {
             boolean saved = false;
@@ -1336,6 +1355,12 @@ public class LauncherActivity extends Activity {
         addDisplayCheck(displayChecks, "Show FPS", new File(dataRoot, "launcher_fps.enabled"), false);
         displayPanel.addView(lanText("Applies the next time you launch Halo.", 11));
 
+        Button recordingStatusButton = new Button(this);
+        recordingStatusButton.setText("RECORDING STATUS");
+        hudButton(recordingStatusButton, false);
+        recordingStatusButton.setOnClickListener(view -> showRecordingStatus());
+        toolsPage.addView(recordingStatusButton, new LinearLayout.LayoutParams(-1, dp(44)));
+
         // Seven visible user actions. Preserve validation/rollback in the
         // underlying import and repair helpers, not in more menu buttons.
         LinearLayout repairPanel = hudPanel();
@@ -2279,6 +2304,7 @@ public class LauncherActivity extends Activity {
             handler.post(() -> {
                 if (diagnosticStatus != null)
                     diagnosticStatus.setText(message);
+                HaloNotice.makeText(this, message, HaloNotice.LENGTH_LONG).show();
             });
         }, "Halo-Diagnostic-Export").start();
     }

@@ -49,12 +49,22 @@ public final class HaloDiagnosticsTest {
                 "LAN update server: READY\n" +
                 "Details: Listening on 192.168.43.1:5162 (interface ap0)\n");
             RecordingLog.append(root.toFile(),"encoder_error","what=1 extra=-1007");
+            Path reels = Files.createDirectory(root.resolve("reels"));
+            Files.write(reels.resolve("session-1795990000000.mp4"), new byte[0]);
+            Files.writeString(reels.resolve("session-1795990000001.mp4.pending"), "VIDEO_BYTES_NOT_FOR_REPORT");
+            Files.writeString(reels.resolve("unrelated.txt"), "UNRELATED_PRIVATE_FILE");
+            Files.createSymbolicLink(reels.resolve("session-1795990000002.mp4"), root.resolve("config.toml"));
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             HaloDiagnostics.write(root.toFile(),out);
             String report=out.toString(StandardCharsets.UTF_8);
             check(report.contains("sidewinder.map"),"Missing Xbox map inventory");
             check(report.contains("## Recording event history"),"Recording history section missing");
             check(report.contains("encoder_error what=1 extra=-1007"),"Recording failure not exported");
+            check(report.contains("session-1795990000000.mp4 (0 bytes)"), "Empty recording hidden from diagnosis");
+            check(report.contains("session-1795990000001.mp4.pending"), "Interrupted recording missing from diagnosis");
+            check(!report.contains("session-1795990000002.mp4"), "Recording symlink followed");
+            check(!report.contains("VIDEO_BYTES_NOT_FOR_REPORT"), "Video bytes exported in report");
+            check(!report.contains("unrelated.txt") && !report.contains("UNRELATED_PRIVATE_FILE"), "Unrelated file exposed");
             check(report.contains("## LAN update server"),"No hotspot status");
             check(report.contains("LAN update server: READY"),"No bound listener state");
             check(report.contains("Listening on [IP]:5162"),"Listener IP not redacted");
