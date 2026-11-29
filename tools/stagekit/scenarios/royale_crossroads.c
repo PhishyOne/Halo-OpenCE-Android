@@ -8,10 +8,17 @@ struct map_point { char const *name; float position[3]; };
 struct vehicle_site { char const *kind; float position[3]; float yaw; };
 struct cell { float bounds[6]; long count; };
 struct paint { char const *name; unsigned long rgb; long count; };
+struct mesh_cluster { long first_cell, cell_count, first_group, group_count; };
 #include "orchard_mesh.inc"
 
 struct ce_vertex { float xyz[3], normal[3], binormal[3], tangent[3], uv[2]; };
 struct subcluster { real_rectangle3d bounds; struct tag_block surfaces; };
+/* structure_visibility.c's standard 0x40-byte portal. */
+struct island_portal {
+    short clusters[2]; long plane; real_point3d center; real radius;
+    unsigned long flags; long unused[6]; struct tag_block vertices;
+};
+typedef char island_portal_size_check[sizeof(struct island_portal)==0x40?1:-1];
 
 static long paint_shader(struct paint const *paint)
 {
@@ -78,6 +85,89 @@ static void write_face(struct ce_vertex *v, float const points[3][3])
 	}
 }
 
+static long portal_plane(struct structure_bsp *bsp, int axis, float edge)
+{
+    struct collision_bsp *collision = bsp->collision_bsp.address;
+    real_plane3d *planes = collision->bsp3d.planes.address;
+    long i;
+    for(i=0;i<collision->bsp3d.planes.count;i++)
+        if(planes[i].n.n[axis]==1.f && fabs(planes[i].d-edge)<.001f &&
+            planes[i].n.n[(axis+1)%3]==0.f && planes[i].n.n[(axis+2)%3]==0.f) return i;
+    fprintf(stderr,"stagekit: no visibility portal plane at %d %.5f\n",axis,edge);
+    exit(1);
+}
+
+static void make_visibility(struct structure_bsp *bsp)
+{
+    struct structure_cluster template = *(struct structure_cluster *)bsp->clusters.address;
+    struct structure_cluster *clusters = cache_bsp_block(&bsp->clusters,ORCHARD_CLUSTER_COUNT,sizeof(*clusters));
+    struct structure_leaf *leaves = bsp->leaves.address;
+    unsigned long *pvs = cache_bsp_allocate(ORCHARD_CLUSTER_COUNT*sizeof(*pvs));
+    struct island_portal *portals = cache_bsp_block(&bsp->cluster_portals,
+        2*ORCHARD_CLUSTER_GRID*(ORCHARD_CLUSTER_GRID-1),sizeof(*portals));
+    long i,cell,face_offset=0,portal_count=0;
+    float span=(bsp->world_bounds.x1-bsp->world_bounds.x0)/ORCHARD_CLUSTER_GRID;
+    for(i=0;i<ORCHARD_CLUSTER_COUNT;i++) {
+        struct mesh_cluster const *mesh=&mesh_clusters[i];
+        byte *cluster=(byte *)&clusters[i];
+        struct subcluster *sub;
+        long *groups;
+        struct tag_block *links;
+        clusters[i]=template;
+        *(short *)(cluster+0xA)=NONE; /* no transition to another BSP */
+        sub=cache_bsp_block((struct tag_block *)(cluster+0x34),mesh->cell_count,sizeof(*sub));
+        groups=cache_bsp_block((struct tag_block *)(cluster+0x44),mesh->group_count,sizeof(*groups));
+        memcpy(groups,cluster_groups+mesh->first_group,mesh->group_count*sizeof(*groups));
+        for(cell=0;cell<mesh->cell_count;cell++) {
+            struct cell const *entry=&cells[mesh->first_cell+cell];
+            long axis;
+            long *ids=cache_bsp_block(&sub[cell].surfaces,entry->count,sizeof(*ids));
+            for(axis=0;axis<6;axis++)sub[cell].bounds.n[axis]=entry->bounds[axis]/3.048f;
+            memcpy(ids,cell_faces+face_offset,entry->count*sizeof(*ids));
+            face_offset+=entry->count;
+        }
+        links=(struct tag_block *)(cluster+0x5C);
+        cache_bsp_block(links,4,sizeof(short));links->count=0;
+        pvs[i]=(1UL<<ORCHARD_CLUSTER_COUNT)-1;
+    }
+    for(i=0;i<bsp->leaves.count;i++)leaves[i].cluster_index=ground_leaf_clusters[i];
+    bsp->cluster_data.address=pvs;
+    bsp->cluster_data.size=ORCHARD_CLUSTER_COUNT*sizeof(*pvs);
+    bsp->sound_cluster_data.size=ORCHARD_CLUSTER_COUNT*(ORCHARD_CLUSTER_COUNT-1)/2;
+    bsp->sound_cluster_data.address=cache_bsp_allocate(bsp->sound_cluster_data.size);
+    for(i=0;i<ORCHARD_CLUSTER_COUNT;i++) {
+        long axis;
+        for(axis=0;axis<2;axis++) {
+            long row=i/ORCHARD_CLUSTER_GRID,column=i%ORCHARD_CLUSTER_GRID;
+            long a=i,b=axis?i+ORCHARD_CLUSTER_GRID:i+1,k;
+            float edge,low,high,z0=bsp->world_bounds.z0,z1=bsp->world_bounds.z1;
+            struct island_portal *portal;
+            real_point3d *v;
+            if((axis?row:column)==ORCHARD_CLUSTER_GRID-1)continue;
+            edge=(axis?bsp->world_bounds.y0:bsp->world_bounds.x0)+((axis?row:column)+1)*span;
+            low=(axis?bsp->world_bounds.x0:bsp->world_bounds.y0)+(axis?column:row)*span;
+            high=low+span;
+            portal=&portals[portal_count];portal->clusters[0]=(short)a;portal->clusters[1]=(short)b;
+            portal->plane=portal_plane(bsp,(int)axis,edge);
+            portal->center.n[axis]=edge;portal->center.n[1-axis]=(low+high)*.5f;portal->center.z=(z0+z1)*.5f;
+            portal->radius=(span+z1-z0)*.5f;
+            v=cache_bsp_block(&portal->vertices,4,sizeof(*v));
+            if(!axis) {
+                v[0]=(real_point3d){{edge,low,z0}};v[1]=(real_point3d){{edge,high,z0}};
+                v[2]=(real_point3d){{edge,high,z1}};v[3]=(real_point3d){{edge,low,z1}};
+            } else {
+                v[0]=(real_point3d){{low,edge,z0}};v[1]=(real_point3d){{low,edge,z1}};
+                v[2]=(real_point3d){{high,edge,z1}};v[3]=(real_point3d){{high,edge,z0}};
+            }
+            for(k=0;k<2;k++) {
+                struct tag_block *links=(struct tag_block *)((byte *)&clusters[portal->clusters[k]]+0x5C);
+                ((short *)links->address)[links->count++]=(short)portal_count;
+            }
+            portal_count++;
+        }
+    }
+}
+
 static void make_mesh(struct structure_bsp *bsp)
 {
 	struct structure_lightmap *light = cache_bsp_block(&bsp->lightmaps, 1, sizeof(*light));
@@ -85,19 +175,8 @@ static void make_mesh(struct structure_bsp *bsp)
 	struct structure_surface *surfaces = cache_bsp_block(&bsp->surfaces, NUMBEROF(triangles), sizeof(*surfaces));
 	struct structure_collision_material *ground_materials = cache_bsp_block(
         &bsp->collision_materials, 2, sizeof(*ground_materials));
-    byte *cluster = bsp->clusters.address;
-	/* The named block offsets follow structure_visibility_cluster's engine layout. */
-	struct subcluster *sub = cache_bsp_block((struct tag_block *)(cluster+0x34), NUMBEROF(cells), sizeof(*sub));
-	long next_face = 0;
-	long *groups = cache_bsp_block((struct tag_block *)(cluster+0x44), NUMBEROF(triangles)+3*NUMBEROF(paints), sizeof(long));
 	long material, face=0, i;
-	for (i=0; i<NUMBEROF(cells); ++i) {
-		long j;
-		long *ids = cache_bsp_block(&sub[i].surfaces,cells[i].count,sizeof(long));
-		for (j=0; j<6; ++j) sub[i].bounds.n[j] = cells[i].bounds[j]/3.048f;
-		memcpy(ids,cell_faces+next_face,cells[i].count*sizeof(long));
-		next_face += cells[i].count;
-	}
+    make_visibility(bsp);
 	light->bitmap_index = NONE;
 	bsp->default_lighting.ambient_color.red = bsp->default_lighting.ambient_color.green = bsp->default_lighting.ambient_color.blue = 1;
 	for (material=0; material<NUMBEROF(paints); ++material, ++mat) {
@@ -117,7 +196,6 @@ static void make_mesh(struct structure_bsp *bsp)
 		mat->vertices.count = count*3;
 		mat->uncompressed_vertex_data.address = v;
 		mat->uncompressed_vertex_data.size = count*3*sizeof(*v);
-		*groups++ = 0; *groups++ = material; *groups++ = count;
 		for (i=0; i<count; ++i, ++face) {
 			write_face(v+i*3, triangles[face]);
 			/* The native environment pass culls counterclockwise faces.
@@ -125,7 +203,6 @@ static void make_mesh(struct structure_bsp *bsp)
 			surfaces[face].vertex_indices[0] = i*3;
 			surfaces[face].vertex_indices[1] = i*3+2;
 			surfaces[face].vertex_indices[2] = i*3+1;
-			*groups++ = face;
 		}
 	}
 }
@@ -150,7 +227,7 @@ static void make_ground(struct structure_bsp *bsp)
     water->plane.n.k = 1;
     water->plane.d = ORCHARD_WATER_LEVEL;
     cluster->fog_reference = (short)0x8000;
-    bsp->world_bounds.z0 = bsp->vehicle_floor = ORCHARD_BED_LEVEL;
+    bsp->world_bounds.z0 = bsp->vehicle_floor = ORCHARD_LOWEST_LEVEL;
     bsp->world_bounds.z1 = bsp->vehicle_ceiling = ORCHARD_CEILING_LEVEL;
     memset(collision, 0, sizeof(*collision));
 #define COPY_GROUND(block, rows) memcpy(cache_bsp_block(&collision->block, NUMBEROF(rows), sizeof(rows[0])), rows, sizeof(rows))
@@ -162,7 +239,7 @@ static void make_ground(struct structure_bsp *bsp)
     COPY_GROUND(edges, ground_edges);
     COPY_GROUND(vertices, ground_vertices);
 #undef COPY_GROUND
-    /* All leaf cells share the same visible cluster. */
+    /* Visibility assigns each collision leaf to its island section. */
     cache_bsp_block(&bsp->leaves, NUMBEROF(ground_leaves), sizeof(struct structure_leaf));
 }
 
@@ -205,4 +282,4 @@ static void crossroads_build(struct stage *stage)
 
 struct stagekit_scenario const scenario_royale_crossroads = {
 	"royale_crossroads", "Halo Royale: Orchard Crossing",
-	crossroads_build, ROYALE_HALF_WIDTH, 0x900000 };
+	crossroads_build, ROYALE_HALF_WIDTH, 0x1200000 };

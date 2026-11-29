@@ -1,7 +1,7 @@
 /*
 COOP_SPECTATE.C
 
-Spectating in network co-op. A dead player watches a living teammate
+Spectating in network co-op and multiplayer. A dead player watches a living teammate
 until they respawn (players.c respawns them beside a teammate once it is
 safe). The campaign's dead camera would watch the body; instead this
 follows a teammate from behind, and A (jump on the keyboard) switches to
@@ -60,8 +60,24 @@ static long coop_spectate_watched[MAXIMUM_LOCAL_PLAYERS] = { NONE, NONE, NONE, N
 
 /* input_abstraction.c: how many ticks the keyboard's jump key has been held */
 byte input_abstraction_port_accept(short controller_index);
+void platform_log(char const *format, ...);
 
 /* ---------- private code */
+
+/* Team games reveal living teammates only; free-for-all can follow any
+survivor, including a bot. Unit handles alone are not proof of being alive. */
+static boolean spectate_player_allowed(long self, long candidate)
+{
+	struct player_datum *viewer = player_try_and_get(self);
+	struct player_datum *subject = player_try_and_get(candidate);
+	struct object_datum *unit;
+
+	if (!viewer || !subject || candidate == self || subject->quit_out_of_game || subject->unit_index == NONE)
+		return FALSE;
+	unit = object_try_and_get(subject->unit_index);
+	if (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit)) return FALSE;
+	return !game_engine_running() || !game_engine_has_teams() || viewer->team_index == subject->team_index;
+}
 
 /* The next living player after `after` (or the first, if `after` is NONE),
 skipping `self` and wrapping around. NONE if nobody else is alive. */
@@ -80,7 +96,7 @@ static long next_living_player(long self, long after)
 			passed = TRUE;
 			continue;
 		}
-		if (iterator.datum_index == self || player->unit_index == NONE)
+		if (!spectate_player_allowed(self, iterator.datum_index))
 			continue;
 		if (passed)
 			return iterator.datum_index;
@@ -126,18 +142,21 @@ static boolean unit_is_passenger(
 boolean coop_spectating(
 	void)
 {
-	return network_coop_active();
+	return network_coop_active() || game_engine_running();
 }
 
 long coop_spectate_unit(
 	short local_player_index)
 {
-	long self = local_player_get_player_index(local_player_index);
-	long *watched = &coop_spectate_watched[local_player_index];
+	long self;
+	long *watched;
 	struct player_datum *player;
 
 	boolean next;
 
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS) return NONE;
+	self = local_player_get_player_index(local_player_index);
+	watched = &coop_spectate_watched[local_player_index];
 	if (self == NONE)
 		return NONE;
 	player = player_get(self);
@@ -146,12 +165,26 @@ long coop_spectate_unit(
 	/* alive: keep `watched`, so the next death starts on the same teammate */
 	if (player->unit_index != NONE)
 		return NONE;
-	if (*watched == NONE || !player_try_and_get(*watched) || player_get(*watched)->unit_index == NONE || next)
+	if (!spectate_player_allowed(self, *watched) || next)
 	{
+		long previous = *watched;
 		*watched = next_living_player(self, *watched);
+		if (previous != *watched)
+			platform_log("Spectator: local %d watches seat %d", local_player_index,
+				*watched == NONE ? -1 : (int)DATUM_INDEX_TO_ABSOLUTE_INDEX(*watched));
 	}
 
 	return *watched != NONE ? player_get(*watched)->unit_index : NONE;
+}
+
+long coop_spectate_player(short local_player_index)
+{
+	long self, watched;
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_LOCAL_PLAYERS || !coop_spectating()) return NONE;
+	self = local_player_get_player_index(local_player_index);
+	if (self == NONE || player_get(self)->unit_index != NONE) return NONE;
+	watched = coop_spectate_watched[local_player_index];
+	return spectate_player_allowed(self, watched) ? watched : NONE;
 }
 
 boolean coop_spectate_nothing_to_watch(
@@ -233,14 +266,17 @@ void coop_spectate_draw(
 	if (watched == NONE || !player_try_and_get(watched))
 	{
 		if (coop_spectate_nothing_to_watch(local_player_index))
-			draw_bottom_text(L"JOINING THE GAME\r\nYou spawn beside a teammate once it is safe");
+			draw_bottom_text(network_coop_active() ? L"JOINING THE GAME\r\nYou spawn beside a teammate once it is safe" :
+				L"NO LIVING PLAYERS TO SPECTATE\r\nWaiting for the next round");
 		return;
 	}
-	if (!players_coop_waiting_to_start(local_player_get_player_index(local_player_index)))
+	if (!network_coop_active())
+		hint = L"Waiting for respawn or the next round";
+	else if (!players_coop_waiting_to_start(local_player_get_player_index(local_player_index)))
 		hint = L"You come back beside them once it is safe";
 	else
 		hint = L"You join them when they're on foot";
-	usnprintf(text, NUMBEROF(text) - 1, L"SPECTATING %.12s   (A: NEXT)\r\n%s", player_get(watched)->name, hint);
+	usnprintf(text, NUMBEROF(text) - 1, L"SPECTATING %.12s   (JUMP: NEXT)\r\n%s", player_get(watched)->name, hint);
 	text[NUMBEROF(text) - 1] = 0;
 	draw_bottom_text(text);
 }

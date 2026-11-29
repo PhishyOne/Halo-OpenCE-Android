@@ -5,7 +5,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import millworks
-from island_ground import Ground, elevation
+from island_ground import Ground, elevation, CUTS
+from island_visibility import partition
+import island_districts
 
 COLORS = dict(meadow=0x748351, field=0xaf995f, furrow=0x978551, verge=0x948771,
               road=0x545857, lane=0xb5a184, plaster=0xc3b8a3, brick=0x945e48,
@@ -46,6 +48,11 @@ class Sector:
         self.solids = []
         self.loot = []
         self.buildings = []
+        self.building_rooms = []
+        self.defenses = []
+        self.underground = []
+        self.trenches = []
+        self.room_count = 0
         self.ground = Ground()
 
     def face(self, mat, *points):
@@ -129,8 +136,13 @@ class Sector:
         self.box('timber',x+w-1.15,y+d-1.85,0,.68,1.25,.60)
         points=[(x+1.28,y+1.72,.84),(x+w-1.55,y+1.55,.08),
                 (x+(5.4 if kind=="barn" else 2.35),y+d-1.5,.08),(x+w-1.08,y+d-1.20,.64)]
+        self.building_rooms.append(self.indoor_loot(points))
+
+    def indoor_loot(self, points):
+        self.room_count += 1
         for i,pos in enumerate(points):
-            self.loot.append((f'br_in_{number:02d}_{i}',pos))
+            self.loot.append((f'br_in_{self.room_count:02d}_{i}',pos))
+        return self.room_count
 
     def fence(self, x, y, spans):
         for i in range(spans+1):
@@ -189,6 +201,7 @@ def countryside(scene):
             if -320<x<1400 and -85<y<100: continue
             if any((x-X)**2+(y-Y)**2 < 12**2 for _,X,Y in LANDINGS): continue
             if any(a-3<x<a+w+3 and b-3<y<b+d+3 for a,b,w,d in scene.buildings): continue
+            if any(a-2<x<c+2 and b-2<y<d+2 for (a,b,c,d),_,_ in CUTS): continue
             scene.tree(x,y,n==0,rng)
         for n in range(12):
             a, r = rng.uniform(0,2*math.pi),rng.uniform(8,70)
@@ -197,6 +210,7 @@ def countryside(scene):
             # Keep bushes and grass clear of the entire 4x4 landing formation.
             if any((x-X)**2+(y-Y)**2 < 8**2 for _,X,Y in LANDINGS): continue
             if any(a-1.5<x<a+w+1.5 and b-1.5<y<b+d+1.5 for a,b,w,d in scene.buildings): continue
+            if any(a-2<x<c+2 and b-2<y<d+2 for (a,b,c,d),_,_ in CUTS): continue
             z=elevation(x,y)
             if n%3 == 0:
                 # A low asymmetric bush with a light crown and shaded flanks.
@@ -264,8 +278,9 @@ def build():
             s.box('timber',x-2,y+2,0,2,1,.65)
             s.box('field',x+2,y+4,0,1.8,1.2,1)
             s.loot.append(('br_fixed_'+name,(x-1.5,y+2.5,.69)))
-        s.tree(x-22,y+13,False,rng)
-        s.tree(x+22,y+14,True,rng)
+        if name not in ('west_hayfield','east_field'):
+            s.tree(x-22,y+13,False,rng)
+            s.tree(x+22,y+14,True,rng)
     # North Meadow's flat survey pad becomes a second useful village.
     # Keep the central cache and all four landing formations unobstructed.
     millworks.road(s,[(-802,2392),(-702,2392),(-702,2510),(-802,2510),(-802,2392)])
@@ -283,6 +298,7 @@ def build():
     for x,y in [(-813,2428),(-812,2498),(-692,2440),(-692,2504)]:
         s.tree(x,y,True,rng)
     millworks.populate(s)
+    island_districts.populate(s, LANDINGS)
     countryside(s)
     return s
 
@@ -290,8 +306,13 @@ def build():
 def collision_palette(solids):
     """Fit the CE scenario's 100 scenery definitions without changing any box boundary."""
     boxes = [(*box[:3], *(round(v,5) for v in box[3:])) for box in solids]
+    def shape(box):
+        w,d,h=box[3:]
+        return max(w,d),min(w,d),h
     while True:
-        counts = Counter(box[3:] for box in boxes)
+        # A centered collision box can rotate by 90 degrees. Share one tag
+        # for both wall orientations before splitting any long boxes.
+        counts = Counter(shape(box) for box in boxes)
         if len(counts) <= 100:
             return list(counts), boxes
         # Cover one long box with overlapping instances of an existing shorter
@@ -312,13 +333,16 @@ def collision_palette(solids):
         _, n, large, small, axis = min(options)
         updated = []
         for box in boxes:
-            if box[3:] != large:
+            if shape(box) != large:
                 updated.append(box)
                 continue
+            rotated=box[3]<box[4]
+            world_axis=1-axis if rotated and axis<2 else axis
+            world_shape=(small[1],small[0],small[2]) if rotated else small
             for i in range(n):
                 position = list(box[:3])
-                position[axis] += i*(large[axis]-small[axis])/(n-1)
-                updated.append((*position,*small))
+                position[world_axis] += i*(large[axis]-small[axis])/(n-1)
+                updated.append((*position,*world_shape))
         boxes = updated
 
 
@@ -346,9 +370,7 @@ def grass_texture():
 
 def write_include(path):
     s=build()
-    references = sum(map(len, s.faces.values())) + 3 * len(s.faces)
-    if references > 32768:
-        raise ValueError(f'Island exceeds the cluster surface-reference budget: {references}/32768')
+    clusters, cells, cell_faces, groups = partition(s.faces)
     def point(p): return '{'+','.join(f'{v:.5f}' for v in p)+'}'
     with Path(path).open('w') as f:
         s.ground.write_include(f)
@@ -363,27 +385,26 @@ def write_include(path):
         f.write('};\nstatic const float triangles[][3][3] = {\n')
         for faces in s.faces.values():
             for tri in faces: f.write('{'+','.join(map(point,tri))+'},\n')
-        triangles=[tri for faces in s.faces.values() for tri in faces]
-        # The renderer accepts 128 surface references per subcluster. Keep nearby
-        # triangles together so a view of the orchard can skip the barn's groups.
-        cells=defaultdict(list)
-        for index,tri in enumerate(triangles):
-            center=[sum(p[k] for p in tri)/3 for k in (0,1)]
-            cells[tuple(math.floor(v/24) for v in center)].append(index)
-        batches=[ids[i:i+128] for ids in cells.values() for i in range(0,len(ids),128)]
         f.write('};\nstatic const struct cell cells[] = {\n')
-        for batch in batches:
-            points=[p for idx in batch for p in triangles[idx]]
-            bounds=[v for axis in range(3) for v in
-                    (min(p[axis] for p in points), max(p[axis] for p in points))]
-            f.write('{'+point(bounds)+','+str(len(batch))+'},\n')
+        for bounds,count in cells:
+            f.write('{'+point(bounds)+','+str(count)+'},\n')
         f.write('};\nstatic const long cell_faces[] = {\n')
-        for batch in batches: f.write(','.join(map(str,batch))+',\n')
+        for start in range(0,len(cell_faces),128): f.write(','.join(map(str,cell_faces[start:start+128]))+',\n')
+        f.write('};\nstatic const long cluster_groups[] = {\n')
+        for start in range(0,len(groups),128): f.write(','.join(map(str,groups[start:start+128]))+',\n')
+        f.write('};\nstatic const struct mesh_cluster mesh_clusters[] = {\n')
+        for cluster in clusters: f.write('{'+','.join(map(str,cluster))+'},\n')
         shapes, boxes = collision_palette(s.solids)
+        if len(boxes)>2000:
+            raise ValueError(f'Island exceeds the ordinary CE scenery placement limit: {len(boxes)}/2000')
         f.write('};\nstatic const float solid_shapes[][3] = {\n')
         for shape in shapes: f.write(point(shape)+',\n')
         f.write('};\nstatic const struct stage_box placed_boxes[] = {\n')
-        for box in boxes: f.write('{'+point(box[:3])+','+str(shapes.index(box[3:]))+'},\n')
+        for x,y,z,w,d,h in boxes:
+            center=(x+w*.5,y+d*.5,z+h*.5)
+            shape=(max(w,d),min(w,d),h)
+            yaw=math.pi*.5 if w<d else 0
+            f.write('{'+point(center)+','+str(shapes.index(shape))+','+f'{yaw:.9f}'+'},\n')
         f.write('};\nstatic const struct vehicle_site vehicle_sites[] = {\n')
         for kind,x,y,yaw in millworks.VEHICLES:
             f.write('{"'+kind+'",'+point((x,y,.75))+','+str(math.radians(yaw))+'},\n')

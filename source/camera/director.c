@@ -747,7 +747,7 @@ static void director_choose_camera_game(
 			director_choose_game_perspective(local_player_index, initialize);
 			if (use_dead_camera)
 			{
-				/* port: a dead network co-op player watches a living teammate
+				/* port: a dead co-op or multiplayer player watches an eligible survivor
 				(port/linux/game/coop_spectate.c), or its own body if nobody is alive */
 				long watched_unit_index = coop_spectating() ? coop_spectate_unit(local_player_index) : NONE;
 

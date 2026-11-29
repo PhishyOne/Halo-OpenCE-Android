@@ -39,7 +39,7 @@ def bake(folder):
                 px, py = point(x + w/2, y + d/2)
                 r = max(1, round(2.5 * scale))
                 draw.ellipse((px-r, py-r, px+r, py+r), TREES)
-        for x, y, w, d in sector.buildings:
+        for x, y, w, d in sector.buildings + sector.defenses:
             draw.rectangle([point(x, y+d), point(x+w, y)], ROOF)
         image.convert('P', palette=Image.Palette.ADAPTIVE, colors=16).save(folder / ('highlands_' + name + '.png'), optimize=True)
         tiles.append([name, west, south, east, north])

@@ -1,6 +1,7 @@
 /* Offline East Millworks uses Halo's own health, shields and one-life Slayer adjudication.
    The HUD is a read-only projection of the same circles that cause environmental damage. */
 #include "cseries.h"
+#include "coop_spectate.h"
 #include "math/real_math.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -60,7 +61,8 @@ void battle_royale_island_begin(const struct br_drop_route *route, const struct 
 		!pool->site_count || !(half_x > 0 && half_y > 0))
 		return;
 	island.highlands = tag_loaded('scnr', "levels\\halo_royale\\east_millworks") != NONE ||
-		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v2") != NONE;
+		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v2") != NONE ||
+		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v3") != NONE;
 	island.route = *route;
 	island.island.x = (route->upper.x + route->lower.x) * .5f;
 	island.island.y = (route->upper.y + route->lower.y) * .5f;
@@ -165,8 +167,13 @@ static void publish_map(void)
 	real_point3d pos;
 	float values[25];
 	if (!u || TEST_FLAG(u->object.damage_flags, _object_dead_bit)) {
-		host_royale_map_publish(NULL);
-		return;
+		id = coop_spectate_player(0);
+		p = id == NONE ? NULL : player_try_and_get(id);
+		u = p && p->unit_index != NONE ? unit_try_and_get(p->unit_index) : NULL;
+		if (!u) {
+			host_royale_map_publish(NULL);
+			return;
+		}
 	}
 	object_get_origin(p->unit_index, &pos);
 	values[0] = (float)s->state; values[1] = (float)s->stage; values[2] = (float)s->seconds_left;

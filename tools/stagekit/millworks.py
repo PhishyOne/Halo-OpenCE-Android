@@ -96,9 +96,8 @@ def shelter(s):
     for x in (610,622,650,662):
         s.box('stripe',x,54.12,1.36,.8,.07,.17,False)
         s.box('steel',x,54.10,.52,1.5,.09,.08,False)
-    for i,(x,y,z) in enumerate([(632,68.5,floor+.12),(639,65,floor+.1),
-                                (644,68.4,floor+.1),(620,56.2,floor+.1)]):
-        s.loot.append((f'br_in_{len(s.buildings)+1:02d}_{i}',(x,y,z)))
+    s.indoor_loot([(632,68.5,floor+.12),(639,65,floor+.1),
+                  (644,68.4,floor+.1),(620,56.2,floor+.1)])
 
 
 def barrel(s,x,y,z):

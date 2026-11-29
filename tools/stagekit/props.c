@@ -202,7 +202,7 @@ void prop_place_obstacle(struct stage *stage, short palette, real_point3d const 
 	placement->object.position = *position;
 }
 
-/* Allocate both complete scenario blocks once. Positions and dimensions arrive in metres. */
+/* Allocate both complete scenario blocks once. Centers and dimensions arrive in metres. */
 void prop_box_batch(struct stage *stage, float const shapes[][3], int shape_count,
     struct stage_box const *boxes, int box_count)
 {
@@ -224,11 +224,10 @@ void prop_box_batch(struct stage *stage, float const shapes[][3], int shape_coun
     for (i=0; i<box_count; ++i) {
         placements[i].object.name_index = NONE;
         placements[i].object.palette_entry_index = boxes[i].shape;
-        /* A bridge corner can be buried in the bank. Register its collision
-           at midspan, keeping all six world-space faces in the same place. */
+        /* Centered boxes share rotated wall shapes without moving any face. */
         for (k=0; k<3; ++k)
-            placements[i].object.position.n[k] =
-                (boxes[i].position[k] + .5f * shapes[boxes[i].shape][k])/3.048f;
+            placements[i].object.position.n[k] = boxes[i].position[k]/3.048f;
+        placements[i].object.rotation.yaw=boxes[i].yaw;
     }
 }
 

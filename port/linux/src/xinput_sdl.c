@@ -978,6 +978,7 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	static int seed = -1;
 	static int walk_forward;
 	static int test_drop_jump;
+	static int spectate_cycle;
 	static int looking;
 	double t;
 	int index;
@@ -1019,6 +1020,8 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 			walk_forward = 1;
 			test_drop_jump = !strcmp(setting, "echo419-jump");
 		}
+		else if (!strcmp(setting, "spectate-cycle"))
+			spectate_cycle = 1;
 		else if (!strcmp(setting, "walk-forward"))
 			walk_forward = 1;
 		else if (!strcmp(setting, "bot"))
@@ -1032,6 +1035,12 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	if (test_input_menu[0])
 	{
 		test_input_menu_gamepad(pad);
+		return;
+	}
+	if (spectate_cycle)
+	{
+		t = test_input_seconds();
+		if (t >= 20.0 && t < 21.0) pad->bAnalogButtons[XINPUT_GAMEPAD_A] = 255;
 		return;
 	}
 	if (walk_forward)

@@ -2,6 +2,8 @@
 import math
 from bisect import bisect_right
 import struct
+from island_visibility import GRID, cluster_index
+from island_layout import EARTHWORKS
 
 HALF = 4000
 CEILING = 900.0
@@ -16,6 +18,7 @@ CUTS = [
     ((596, 54, 680, 62), TUNNEL_FLOOR, 'concrete'),
     ((629, 62, 647, 71), TUNNEL_FLOOR, 'concrete'),
 ]
+CUTS.extend(EARTHWORKS)
 
 
 # Surveyed villages and the mill road stay level. Broad slopes between them
@@ -24,10 +27,12 @@ RIDGES_X = [(-4000, 24), (-3360, 82), (-2670, 0), (-2530, 0), (-2150, 59),
             (-1470, 0), (-1330, 0), (-1030, 45), (-825, 0), (-690, 0),
             (-550, 22), (-320, 0), (1420, 0), (1570, 25), (1740, 0),
             (1860, 0), (2310, 81), (2780, 0), (2920, 0), (3450, 74), (4000, 20)]
+RIDGES_X=sorted(RIDGES_X+[(-3050,38),(-2870,75),(-2350,79),(-1840,76),(-1170,70),(2070,32),(3170,28)])
 RIDGES_Y = [(-4000, 25), (-3150, 69), (-2030, 0), (-1880, 0), (-1530, 58),
             (-985, 0), (-860, 0), (-695, 24), (-540, 0), (-405, 0), (-272, 19),
             (-150, 0), (525, 0), (744, 36), (936, 0), (1065, 0), (1670, 83),
             (2380, 0), (2520, 0), (3210, 96), (4000, 21)]
+RIDGES_Y=sorted(RIDGES_Y+[(-3570,44),(-2640,38),(-2320,82),(-1730,36),(-1180,47),(1290,48),(2020,40),(2810,56),(3600,39)])
 
 
 def ridge(knots, position):
@@ -46,8 +51,9 @@ def signed_index(index):
 
 class Ground:
     def __init__(self):
-        self.xs = sorted({k for k, _ in RIDGES_X} | {r[i] for r, _, _ in CUTS for i in (0, 2)})
-        self.ys = sorted({k for k, _ in RIDGES_Y} | {r[i] for r, _, _ in CUTS for i in (1, 3)})
+        boundaries = {-HALF + i * 2 * HALF / GRID for i in range(GRID + 1)}
+        self.xs = sorted({k for k, _ in RIDGES_X} | {r[i] for r, _, _ in CUTS for i in (0, 2)} | boundaries)
+        self.ys = sorted({k for k, _ in RIDGES_Y} | {r[i] for r, _, _ in CUTS for i in (1, 3)} | boundaries)
         self.cells = {}
         for i,(x0,x1) in enumerate(zip(self.xs, self.xs[1:])):
             for j,(y0,y1) in enumerate(zip(self.ys, self.ys[1:])):
@@ -162,6 +168,13 @@ class Ground:
         # StageKit builds 32-bit little-endian CE cache structures. Packing them
         # explicitly avoids host pointer sizes or Python floating-point layout.
         f.write(f"#define ORCHARD_WATER_LEVEL ({WATER}f/3.048f)\n#define ORCHARD_BED_LEVEL ({BED}f/3.048f)\n#define ORCHARD_CEILING_LEVEL ({CEILING}f/3.048f)\n")
+        f.write(f'#define ORCHARD_LOWEST_LEVEL ({min(BED,*[z for _,z,_ in CUTS])-.5}f/3.048f)\n')
+        f.write(f'#define ORCHARD_CLUSTER_GRID {GRID}\n#define ORCHARD_CLUSTER_COUNT {GRID * GRID}\n')
+        f.write('static const short ground_leaf_clusters[] = {\n')
+        for i,j in self.cells:
+            x=(self.xs[i]+self.xs[i+1])*.5; y=(self.ys[j]+self.ys[j+1])*.5
+            f.write(str(cluster_index(x,y,HALF))+',')
+        f.write('\n};\n')
         for name,(fmt,rows) in self.collision().items():
             pack=struct.Struct('<'+fmt).pack
             f.write(f'static const unsigned char ground_{name}[{len(rows)}][{struct.calcsize("<"+fmt)}] = {{\n')

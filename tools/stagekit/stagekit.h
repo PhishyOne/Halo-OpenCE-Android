@@ -124,7 +124,7 @@ long prop_empty_model(void);
 void prop_obstacle(struct stage *stage, char const *name, real_rectangle3d const *bounds,
 	real_point3d const *position);
 
-struct stage_box { float position[3]; short shape; };
+struct stage_box { float position[3]; short shape; float yaw; };
 void prop_box_batch(struct stage *stage, float const shapes[][3], int shape_count,
     struct stage_box const *boxes, int box_count);
 

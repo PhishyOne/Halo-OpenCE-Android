@@ -1,7 +1,7 @@
 /*
 COOP_SPECTATE.H
 
-Spectating in network co-op, and the cutscene skip vote's line
+Spectating in network co-op and multiplayer, and the cutscene skip vote's line
 (coop_spectate.c).
 */
 
@@ -10,7 +10,7 @@ Spectating in network co-op, and the cutscene skip vote's line
 
 struct dead_camera;
 
-/* whether this is network co-op: a network game with no game engine (a campaign map) */
+/* whether co-op or multiplayer permits following living players */
 boolean coop_spectating(
 	void);
 
@@ -18,6 +18,9 @@ boolean coop_spectating(
 the player is alive or nobody else is */
 long coop_spectate_unit(
 	short local_player_index);
+
+/* The current valid watched player, without consuming input (HUD/minimap). */
+long coop_spectate_player(short local_player_index);
 
 /* whether a local player has nothing to look at: no unit of its own and
 no living teammate to watch (network_coop.c shows it the host's view) */

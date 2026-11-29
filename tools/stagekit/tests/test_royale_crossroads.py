@@ -119,7 +119,8 @@ def test_every_building_is_searchable_standing():
                 nx,ny=base_x+step*nr[0],base_y+step*nr[1]
                 if x-1<nx<x+w+1 and base_y<=ny<y+d+.8 and clear(nx,ny):
                     visited.add(nr);queue.append(nr)
-        points=[p for name,p in scene.loot if name.startswith(f'br_in_{number:02d}_')]
+        room=scene.building_rooms[number-1]
+        points=[p for name,p in scene.loot if name.startswith(f'br_in_{room:02d}_')]
         assert len(points)==4
         for a,b,z in points:
             assert any((px-a)**2+(py-b)**2+z*z <= (3.048*.5)**2
