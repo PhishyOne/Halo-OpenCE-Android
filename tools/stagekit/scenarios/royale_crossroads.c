@@ -114,6 +114,8 @@ static void make_visibility(struct structure_bsp *bsp)
         long *groups;
         struct tag_block *links;
         clusters[i]=template;
+        /* The river's water plane must not flood distant buried rooms. */
+        if(!(ORCHARD_WET_CLUSTER_MASK & (1UL<<i))) clusters[i].fog_reference=NONE;
         *(short *)(cluster+0xA)=NONE; /* no transition to another BSP */
         sub=cache_bsp_block((struct tag_block *)(cluster+0x34),mesh->cell_count,sizeof(*sub));
         groups=cache_bsp_block((struct tag_block *)(cluster+0x44),mesh->group_count,sizeof(*groups));
@@ -278,6 +280,27 @@ static void crossroads_build(struct stage *stage)
 		flags[i].position = (real_point3d){{3900.f/3.048f, 1400.f/3.048f, 500.f/3.048f}};
 	}
     prop_box_batch(stage, solid_shapes, NUMBEROF(solid_shapes), placed_boxes, NUMBEROF(placed_boxes));
+    /* Repeatable inspection views use the same world as the playable cache. */
+    {
+        static struct { char const *name; float x,y,z,yaw,pitch; } const views[] = {
+            {"hayfield_air",-2730,-1060,110,.785f,-.48f},
+            {"hayfield_ground",-2600,-990,2.7f,1.571f,0},
+            {"depot_inside",-2615,-978,-1.4f,0,0},
+            {"pillbox_inside",-2651,-889,1.0f,1.571f,0},
+            {"east_depot_air",2720,850,120,.785f,-.48f},
+            {"orchard_air",-155,-160,130,.785f,-.48f},
+            {"millworks_air",380,-180,130,.785f,-.48f}
+        };
+        struct scenario_cutscene_camera_point *points=cache_block(&stage->scenario->cutscene_camera_points,
+            NUMBEROF(views),sizeof(*points));
+        for(i=0;i<NUMBEROF(views);i++) {
+            strcpy(points[i].name,views[i].name);
+            points[i].position=(real_point3d){{views[i].x/3.048f,views[i].y/3.048f,views[i].z/3.048f}};
+            points[i].orientation.yaw=views[i].yaw;
+            points[i].orientation.pitch=views[i].pitch;
+            points[i].field_of_view=DEGREES_TO_RADIANS(75.f);
+        }
+    }
 }
 
 struct stagekit_scenario const scenario_royale_crossroads = {

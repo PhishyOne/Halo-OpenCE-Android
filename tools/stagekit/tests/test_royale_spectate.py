@@ -16,8 +16,8 @@ def test_eliminated_guest_follows_and_cycles(stagekit,tmp_path):
     subprocess.run([str(stagekit),'walk',str(host_dir/'custom_maps/bootstrap.map')],check=True)
     for name in ('void','bootstrap'):
         shutil.copyfile(host_dir/f'custom_maps/{name}.map',guest_dir/f'custom_maps/{name}.map')
-    cues=[(12,'(unit_kill (unit (list_get (players) 3)))'),
-          (26,'(unit_kill (unit (list_get (players) 1)))')]
+    cues=[(12,'unit_kill (unit (list_get (players) 3))'),
+          (26,'unit_kill (unit (list_get (players) 1))')]
     games=[]
     try:
         init='map_name custom_maps\\bootstrap\n'

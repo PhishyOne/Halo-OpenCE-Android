@@ -170,6 +170,8 @@ class Ground:
         f.write(f"#define ORCHARD_WATER_LEVEL ({WATER}f/3.048f)\n#define ORCHARD_BED_LEVEL ({BED}f/3.048f)\n#define ORCHARD_CEILING_LEVEL ({CEILING}f/3.048f)\n")
         f.write(f'#define ORCHARD_LOWEST_LEVEL ({min(BED,*[z for _,z,_ in CUTS])-.5}f/3.048f)\n')
         f.write(f'#define ORCHARD_CLUSTER_GRID {GRID}\n#define ORCHARD_CLUSTER_COUNT {GRID * GRID}\n')
+        wet = {cluster_index((a+c)*.5,(b+d)*.5,HALF) for (a,b,c,d),z,_ in CUTS if z == BED}
+        f.write(f'#define ORCHARD_WET_CLUSTER_MASK {sum(1 << i for i in wet)}UL\n')
         f.write('static const short ground_leaf_clusters[] = {\n')
         for i,j in self.cells:
             x=(self.xs[i]+self.xs[i+1])*.5; y=(self.ys[j]+self.ys[j+1])*.5
