@@ -35,7 +35,7 @@ static real_point3d site_point(int site)
 static void round_sites(void)
 {
     int i,j;
-    for(i=0;i<2;i++)for(j=0;j<3;j++)state.sites[i][j]=map_sites[1-state.attack_team][i].xyz[j];
+    for(i=0;i<2;i++)for(j=0;j<3;j++)state.sites[i][j]=map_sites[1-state.attack_team][i].n[j];
     state.site_count=2;state.planted_site=-1;
 }
 /* Site B must be separated from A, on the defending half of the map and

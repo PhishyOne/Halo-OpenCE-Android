@@ -14,7 +14,7 @@ typedef int boolean;
 typedef unsigned char byte;
 typedef unsigned short word;
 typedef float real;
-typedef union real_point3d { struct { real x,y,z; }; real xyz[3]; } real_point3d;
+typedef union real_point3d { struct { real x,y,z; }; real n[3]; } real_point3d;
 #define REAL_MAX 3.402823466e38F
 #define TRUE 1
 #define FALSE 0
