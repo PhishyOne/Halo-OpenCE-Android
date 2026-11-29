@@ -1729,7 +1729,8 @@ void network_test_update(
 		{
 			network_test.joined_seconds += seconds;
 			if (network_test.joined_seconds >= 3.0f && global_network_game_client_get())
-				network_test.player_added = TRUE;
+				network_test.player_added = fixture_shell ?
+					network_game_client_add_player(global_network_game_client_get(), 0) : TRUE;
 		}
 		/* (the other team from the host's player: a team game needs both) */
 		else if (network_test.player_added && !network_test.team_set)
