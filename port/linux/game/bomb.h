@@ -7,6 +7,7 @@ boolean bomb_enabled(void);
 boolean bomb_staging(void);
 boolean bomb_out(long index);
 boolean bomb_player_action(long index,struct player_action const *action);
+boolean bomb_bot_committed(long index);
 boolean bomb_bot_goal(long index,union real_point3d *point);
 struct game_engine *bomb_engine_get(struct game_engine const *slayer);
 void bomb_format_title(long index,wchar_t *title);

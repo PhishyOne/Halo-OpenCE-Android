@@ -8,12 +8,14 @@
 #include <wchar.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <math.h>
 
 typedef int boolean;
 typedef unsigned char byte;
 typedef unsigned short word;
 typedef float real;
 typedef union real_point3d { struct { real x,y,z; }; real xyz[3]; } real_point3d;
+#define REAL_MAX 3.402823466e38F
 #define TRUE 1
 #define FALSE 0
 #define NONE (-1L)
@@ -59,8 +61,9 @@ struct unit_datum {
 struct data_iterator { int pos; long datum_index; };
 struct tag_block { int count; void *address; };
 struct scenario_netgame_flag { real_point3d position; };
-struct scenario { struct tag_block netgame_flags; };
-struct player_starting_location { short team_index, game_types[4]; };
+struct scenario_netgame_equipment { real_point3d position; };
+struct scenario { struct tag_block netgame_flags,netgame_equipment; };
+struct player_starting_location { short team_index, game_types[4]; real_point3d position; };
 struct unit_seat { unsigned int flags; };
 struct unit_definition { struct { struct tag_block seats; } unit; };
 struct object_iterator { int pos; long index; };
@@ -147,6 +150,14 @@ static boolean normal_pickup(long u,long w) {(void)u;(void)w;return TRUE;}
 struct player_action { unsigned long control_flags; struct { real i,j; } throttle; };
 #define _unit_control_action_bit 16
 #include "bomb_policy.h"
+static int routes_bad;
+static short local_random_range(short lo,short hi) {(void)hi;return lo;}
+static boolean bots_objective_route(real_point3d const *start,real_point3d const *goal,real_point3d *ground) {
+    (void)start;*ground=*goal;return !routes_bad;
+}
+static boolean bots_objective_cover(real_point3d const *center,long ordinal,real_point3d *point) {
+    *point=*center;point->y+=ordinal%2?-4:4;return TRUE;
+}
 #include "bomb_impl.inc"
 static void arm(int i) {
     units[i].object.damage_flags=0;units[i].object.parent_object_index=NONE;
@@ -157,14 +168,17 @@ static void setup(int number) {
     memset(players,0,sizeof(players));memset(units,0,sizeof(units));
     memset(&variant,0,sizeof(variant));memset(&slayer,0,sizeof(slayer));
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));memset(marker,0,sizeof(marker));
+    routes_bad=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_bomb;
+    map.netgame_equipment.count=0;
     flags[1].position.x=20.0f;map.netgame_flags.count=2;map.netgame_flags.address=flags;
     for(i=0;i<4;i++) {
         player_ids[i]=0x10000+i;unit_ids[i]=200+i;players[i].team_index=i%2;
         players[i].network_player_data.machine_index=i;players[i].network_player_data.player_list_index=i;
         swprintf(players[i].network_player_data.name,32,L"Spartan%d",i);
         units[i].object.position.x=(i%2)*20.0f;
-        spawns[i].team_index=i%2;spawns[i].game_types[0]=game_engine_ctf;arm(i);
+        spawns[i].team_index=i%2;spawns[i].game_types[0]=game_engine_ctf;
+        spawns[i].position.x=(i%2)*20.0f;spawns[i].position.y=8.0f;arm(i);
     }
     slayer.initialize_for_new_map=base_init;slayer.allow_pick_up=normal_pickup;
     CHECK(bomb_engine_get(&slayer)->initialize_for_new_map());
@@ -275,7 +289,7 @@ static void test_series(void) {
     int number,bits,round,winner_side,reason;
     struct distributed_bomb_state s;
     for(number=0;number<2;number++)for(bits=0;bits<128;bits++) {
-        memset(&s,0,sizeof(s));s.game_number=number;s.actor_slot=s.carrier_slot=-1;
+        memset(&s,0,sizeof(s));s.planted_site=-1;s.game_number=number;s.actor_slot=s.carrier_slot=-1;
         for(round=0;round<7;round++) {
             s.round_index=round;s.attack_team=(number+round)&1;s.phase=BOMB_ACTIVE;s.reason=BOMB_NONE;
             winner_side=(bits>>round)&1;reason=winner_side==s.attack_team?BOMB_DEFENDERS_DEAD:BOMB_ATTACKERS_DEAD;
@@ -294,27 +308,81 @@ static void test_series(void) {
 }
 static void test_wire(void) {
     byte buffer[sizeof(state)+1];struct distributed_bomb_state good,bad;
-    int i;
+    unsigned int i;
     setup(0);begin();good=state;
-    CHECK(bomb_write_network_state(buffer,sizeof(buffer))==64);
-    CHECK(!bomb_write_network_state(buffer,63));
-    CHECK(!bomb_read_network_state(buffer,64,TRUE));client=1;
-    CHECK(bomb_read_network_state(buffer,64,TRUE));
-    for(i=0;i<64;i++)CHECK(!bomb_read_network_state(buffer,i,TRUE));
-    CHECK(!bomb_read_network_state(buffer,65,TRUE));
-    bad=good;bad.revision--;memcpy(buffer,&bad,64);CHECK(!bomb_read_network_state(buffer,64,FALSE));
-    bad=good;bad.position[0]+=1;memcpy(buffer,&bad,64);CHECK(!bomb_read_network_state(buffer,64,FALSE));
-#define BAD(field,value) do {bad=good;bad.revision++;bad.field=(value);memcpy(buffer,&bad,64);CHECK(!bomb_read_network_state(buffer,64,FALSE));}while(0)
+    CHECK(bomb_write_network_state(buffer,sizeof(buffer))==sizeof(state));
+    CHECK(!bomb_write_network_state(buffer,sizeof(state)-1));
+    CHECK(!bomb_read_network_state(buffer,sizeof(state),TRUE));client=1;
+    CHECK(bomb_read_network_state(buffer,sizeof(state),TRUE));
+    for(i=0;i<sizeof(state);i++)CHECK(!bomb_read_network_state(buffer,i,TRUE));
+    CHECK(!bomb_read_network_state(buffer,sizeof(state)+1,TRUE));
+    bad=good;bad.revision--;memcpy(buffer,&bad,sizeof(state));CHECK(!bomb_read_network_state(buffer,sizeof(state),FALSE));
+    bad=good;bad.position[0]+=1;memcpy(buffer,&bad,sizeof(state));CHECK(!bomb_read_network_state(buffer,sizeof(state),FALSE));
+#define BAD(field,value) do {bad=good;bad.revision++;bad.field=(value);memcpy(buffer,&bad,sizeof(state));CHECK(!bomb_read_network_state(buffer,sizeof(state),FALSE));}while(0)
+    BAD(sites[1][0],(0.0f/0.0f));BAD(sites[1][1],0);BAD(site_count,1);BAD(planted_site,0);
     BAD(game_number,4);BAD(phase,99);BAD(phase_tick,-1);BAD(round_index,7);
     BAD(attack_team,1);BAD(score[0],4);BAD(carrier_slot,128);BAD(carrier_identity,0);
     BAD(position[0],1e30f);BAD(position[1],(0.0f/0.0f));BAD(actor_slot,128);
     BAD(progress,1000);BAD(progress,1);BAD(reason,BOMB_DEFUSED);
 #undef BAD
-    CHECK(!memcmp(&state,&good,64));
+    CHECK(!memcmp(&state,&good,sizeof(state)));
     setup(0);begin();plant();good=state;client=1;
-    memcpy(buffer,&good,64);CHECK(bomb_read_network_state(buffer,64,TRUE));
+    memcpy(buffer,&good,sizeof(state));CHECK(bomb_read_network_state(buffer,sizeof(state),TRUE));
+}
+static void test_two_sites_and_bot_recovery(void) {
+    real_point3d point;
+    int i,side,site;
+    struct player_action action={0};
+    for(side=0;side<2;side++)for(site=0;site<2;site++) {
+        setup(side);players[side+2].network_player_data.machine_index=64;
+        players[1-side].network_player_data.machine_index=65;
+        players[3-side].network_player_data.machine_index=66;
+        begin();CHECK(state.site_count==2&&state.planted_site==-1);
+        CHECK(state.sites[1][1]==8&&state.sites[1][0]==(1-side)*20);
+        CHECK(marker[0]&&marker[1]&&marker[2]);
+        /* Kill the only human attacker after moving away from the spawn.
+         * The surviving bot gets the drop goal, picks up, and plants at
+         * either site using the ordinary action/update path, with no human. */
+        units[side].object.position.x=9;next_tick(NONE,0);
+        units[side].object.damage_flags=FLAG(_object_dead_bit);next_tick(NONE,0);
+        CHECK(state.carrier_slot==-1&&bomb_bot_committed(player_ids[side+2]));
+        CHECK(bomb_bot_goal(player_ids[side+2],&point)&&point.x==9&&point.y==0);
+        units[side+2].object.position=point;next_tick(NONE,0);
+        CHECK(state.carrier_slot==side+2);
+        attack_site=site;CHECK(bomb_bot_goal(player_ids[side+2],&point));
+        CHECK(point.x==state.sites[site][0]&&point.y==state.sites[site][1]);
+        units[side+2].object.position=point;
+        for(i=0;i<BOMB_PLANT_TICKS;i++)next_tick(player_ids[side+2],0);
+        CHECK(state.phase==BOMB_PLANTED&&state.planted_site==site);
+        CHECK(state.position[0]==point.x&&state.position[1]==point.y);
+        /* Defenders rotate to the actual planted site, only the chosen
+         * bot commits. The other covers instead of racing its teammate. */
+        units[1-side].object.position=units[3-side].object.position=point;
+        CHECK(bomb_bot_committed(player_ids[1-side]));
+        CHECK(!bomb_bot_committed(player_ids[3-side]));
+        CHECK(bomb_bot_goal(player_ids[3-side],&point)&&point.y!=state.position[1]);
+        for(i=0;i<BOMB_DEFUSE_TICKS;i++) {
+            tick++;bomb_player_action(player_ids[3-side],&action);
+            bomb_player_action(player_ids[1-side],&action);update();valid();
+            if(i<BOMB_DEFUSE_TICKS-1)CHECK(state.actor_slot==1-side);
+        }
+        CHECK(state.reason==BOMB_DEFUSED&&state.score[1-side]==1);
+    }
+    /* Defuser death assigns the surviving bot without preserving progress. */
+    setup(0);players[1].network_player_data.machine_index=64;players[3].network_player_data.machine_index=65;
+    begin();plant();
+    for(i=0;i<15;i++)next_tick(player_ids[1],0);
+    CHECK(state.progress==15);units[1].object.damage_flags=FLAG(_object_dead_bit);
+    next_tick(player_ids[3],0);CHECK(state.actor_slot==3&&state.progress==1);
+    /* Reject missing/inaccessible B rather than putting a marker in a wall. */
+    setup(0);routes_bad=1;update();CHECK(state.reason==BOMB_ABORTED);valid();
+    setup(0);spawns[0].position.y=spawns[1].position.y=spawns[2].position.y=spawns[3].position.y=0;
+    update();CHECK(state.reason==BOMB_ABORTED);valid();
+    /* Client accepts the host's sites without choosing its own map geometry. */
+    setup(0);begin();client=1;map_checked=0;routes_bad=1;
+    CHECK(map_check());valid();
 }
 int main(void) {
-    test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
+    test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;
 }

@@ -8,7 +8,7 @@ enum { BOMB_WINS=4, BOMB_ROUNDS=7, BOMB_ROUND_TICKS=3600, BOMB_FUSE_TICKS=1200,
        BOMB_PLANT_TICKS=90, BOMB_DEFUSE_TICKS=150, BOMB_STAGE_TICKS=90, BOMB_WAIT_TICKS=900 };
 static int bomb_state_valid(struct distributed_bomb_state const *s,int game,int revision,int maximum)
 {
-    int total;
+    int total,i,j;
     if(s->game_number!=game || s->revision<revision || s->revision<0 ||
        s->phase<0 || s->phase>BOMB_FINISHED || s->round_index<0 || s->round_index>=BOMB_ROUNDS ||
        s->attack_team!=((game&1)^(s->round_index&1)) || s->phase_tick<0 || s->phase_tick>2592000 ||
@@ -21,6 +21,20 @@ static int bomb_state_valid(struct distributed_bomb_state const *s,int game,int 
     if(!(s->position[0]>=-100000 && s->position[0]<=100000 &&
          s->position[1]>=-100000 && s->position[1]<=100000 &&
          s->position[2]>=-100000 && s->position[2]<=100000))return 0;
+    if((s->site_count!=0 && s->site_count!=2) || s->planted_site < -1 || s->planted_site>1)return 0;
+    for(i=0;i<2;i++)for(j=0;j<3;j++)
+        if(!(s->sites[i][j]>=-100000 && s->sites[i][j]<=100000) ||
+           (!s->site_count && s->sites[i][j]!=0))return 0;
+    if(s->site_count==2) {
+        float x=s->sites[0][0]-s->sites[1][0],y=s->sites[0][1]-s->sites[1][1];
+        if(!(x*x+y*y>=36.0f))return 0;
+    }
+    if((s->phase==BOMB_ACTIVE || s->phase==BOMB_PLANTED) && s->site_count!=2)return 0;
+    if(s->phase==BOMB_PLANTED) {
+        if(s->planted_site<0)return 0;
+        for(j=0;j<3;j++)if(s->position[j]!=s->sites[s->planted_site][j])return 0;
+    } else if((s->phase==BOMB_ACTIVE || s->phase==BOMB_WAITING) && s->planted_site!=-1)return 0;
+    if(s->planted_site!=-1 && s->site_count!=2)return 0;
     if(s->phase==BOMB_ACTIVE && s->actor_slot!=-1 && s->actor_slot!=s->carrier_slot)return 0;
     total=s->score[0]+s->score[1];
     if(s->phase==BOMB_FINISHED){

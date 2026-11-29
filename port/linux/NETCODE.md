@@ -1330,3 +1330,17 @@ advance the score. Attempts alternate until a team reaches score_to_win
 field carries the target; the VIP snapshot stays 44 bytes. Clients validate
 scores against their agreed variant target and accept attempts beyond five.
 All phones require protocol 61 because older versions reject those rounds.
+
+## Two-site Bomb Run and random VIP (version 62)
+
+Version 62 extends the Bomb Run snapshot to 96 bytes: two host-selected
+site coordinates, site count (zero while unavailable, otherwise two) and
+planted-site index (-1 before planting, A=0, B=1). Clients validate finite
+coordinates, site separation and planted-position consistency. Only the
+host validates map routes and chooses sites, carriers and bot assignments.
+Site A uses the defending CTF base; B uses an authored spawn/item location
+on the defending half, separated by at least six units, with complete
+walkable routes from both bases. Missing safe sites abort with a log entry.
+VIP selects uniformly from all eligible living teammates, humans and bots,
+once at the host's round start, using the local random seed. The chosen
+identity is replicated in the existing VIP state. All peers need version 62.

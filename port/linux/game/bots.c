@@ -1389,6 +1389,55 @@ static void bots_prepare_map(void)
 	}
 }
 
+/* Objective placement uses the same collision and path surfaces as movement.
+ * Require a complete route; a partial search is not proof of accessibility. */
+boolean bots_objective_route(real_point3d const *start, real_point3d const *goal, real_point3d *ground)
+{
+    struct path_input input;
+    struct path_state *search;
+    struct path_result path;
+    real_point3d origin;
+    long first,last;
+    if (!bots_globals.map_ready) bots_prepare_map();
+    first=bots_surface_below(start,&origin);
+    last=bots_surface_below(goal,ground);
+    if (first==NONE || last==NONE) return FALSE;
+    if (!bots_globals.search)
+        bots_globals.search=(struct path_state *)malloc(sizeof(struct path_state));
+    search=bots_globals.search;
+    if (!search) return FALSE;
+    path_input_new(&input,BOTS_PATH_RADIUS,FALSE,NONE);
+    path_input_set_start(&input,&origin,first);
+    input.ignore_target_object_index=bots_object_at(goal);
+    path_state_new(&input,search,NULL);
+    if (bots_paths_copy() && search->structure==bots_paths.source)
+        search->structure=&bots_paths.structure;
+    path_state_destination(search,ground,last,1000.0f);
+    path_state_find(search);
+    if (search->node_count<=0 || path_node_from_hash_table(search,last)==NONE) return FALSE;
+    csmemset(&path,0,sizeof(path));
+    return path_state_build_path(search,&path) && path.valid && path.step_count>0;
+}
+
+boolean bots_objective_cover(real_point3d const *center, long ordinal, real_point3d *point)
+{
+    real angle=(real)(ordinal%8)*BOTS_PI/4.0f;
+    real x=(real)cos(angle),y=(real)sin(angle),best=-REAL_MAX;
+    long i,chosen=NONE;
+    for (i=0;i<bots_globals.roam_point_count;i++)
+    {
+        real_point3d const *p=&bots_globals.roam_points[i];
+        real dx=p->x-center->x,dy=p->y-center->y,distance=dx*dx+dy*dy;
+        real score;
+        if (distance<9.0f || distance>64.0f || fabs(p->z-center->z)>1.5f) continue;
+        score=(dx*x+dy*y)/(real)sqrt(distance)-(real)fabs(distance-25.0f)*0.01f;
+        if (score>best) {best=score;chosen=i;}
+    }
+    if (chosen==NONE) return FALSE;
+    *point=bots_globals.roam_points[chosen];
+    return TRUE;
+}
+
 void bots_initialize_for_new_map(void)
 {
 	long index;
@@ -2572,7 +2621,7 @@ static void bots_choose_goal(struct bots_bot *bot, long player_index, real_point
 		virtual_slot, driver_candidate);
 	boolean objective;
 
-	if (vip_player_is_vip(player_index))
+	if (vip_player_is_vip(player_index) || bomb_enabled())
     {
 		bots_choose_objective_goal(bot, player_index);
         return;
@@ -4038,7 +4087,8 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		{
 			tick.move_direction = direction;
 			if (bot->goal_kind == _bots_goal_objective &&
-				bots_distance2d(&tick.position, &bot->goal_point) > 3.0f)
+				bots_distance2d(&tick.position, &bot->goal_point) >
+                    (bomb_bot_committed(bot->player_index) ? 0.6f : 3.0f))
 				tick.moving = TRUE;
 		}
 	}

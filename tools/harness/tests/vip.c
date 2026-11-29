@@ -147,6 +147,10 @@ static boolean normal_pickup(long u,long w) {(void)u;(void)w;return TRUE;}
 #include "vip_policy.h"
 static struct { unsigned char reserved[1]; } test_options;
 #define game_variant_options_get() (&test_options)
+static int random_pick,random_calls;
+static short local_random_range(short lo,short hi) {
+    CHECK(lo==0&&hi>0);random_calls++;return (short)(random_pick%hi);
+}
 #include "vip_impl.inc"
 
 static void arm(int i) {
@@ -165,6 +169,7 @@ static void setup(int number) {
     memset(&variant,0,sizeof(variant));memset(&slayer,0,sizeof(slayer));
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));
     memset(marker,0,sizeof(marker));memset(seats_def,0,sizeof(seats_def));
+    random_pick=random_calls=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_vip;
     flags[1].position.x=20.0f;
     map.netgame_flags.count=2;map.netgame_flags.address=flags;
@@ -278,7 +283,20 @@ int main(void) {
     setup(0);players[1].quit_out_of_game=players[3].quit_out_of_game=1;advance(1);advance(VIP_WAIT_LIMIT);
     CHECK(state.phase==VIP_FINISHED&&state.reason==VIP_ABORTED);
     setup(1);start_first();CHECK(state.escort_team==1&&state.vip_slot==1);
-    setup(0);players[0].network_player_data.machine_index=64;start_first();CHECK(state.vip_slot==2);
+    /* Every eligible index can win: human first, human second, mixed bots,
+     * and both teams. Randomness is consumed only at the host's round start. */
+    for(int side=0;side<2;side++)for(int pick=0;pick<2;pick++)for(int bots=0;bots<3;bots++) {
+        setup(side);random_pick=pick;
+        if(bots>0)players[side].network_player_data.machine_index=64;
+        if(bots>1)players[side+2].network_player_data.machine_index=65;
+        advance(1);CHECK(random_calls==0);
+        advance(50);CHECK(random_calls==0);
+        advance(91);CHECK(state.phase==VIP_ACTIVE&&state.vip_slot==side+2*pick&&random_calls==1);
+        advance(92);CHECK(random_calls==1);
+    }
+    setup(0);players[2].quit_out_of_game=1;random_pick=99;start_first();CHECK(state.vip_slot==0);
+    setup(0);client=1;advance(1);advance(91);CHECK(random_calls==0&&state.phase==VIP_WAITING);
+    setup(0);players[0].network_player_data.machine_index=64;start_first();CHECK(state.vip_slot==0);
     setup(0);players[0].network_player_data.machine_index=64;players[2].network_player_data.machine_index=65;
     start_first();CHECK(state.vip_slot==0&&vip_bot_goal(player_ids[0],&goal));
     CHECK(vip_round_outcome(0,1,1,VIP_ROUND_TICKS)==VIP_LOST);

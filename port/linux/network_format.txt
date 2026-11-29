@@ -1,4 +1,4 @@
-version 61
+version 62
 bound CHAT_TEXT_SIZE 64
 bound DISCORD_ID_SIZE 24
 bound DISCORD_NAME_SIZE 40
@@ -261,7 +261,7 @@ struct distributed_actor_damage 96a57e13e2b8
 struct distributed_actor_damage_message f985e899a708
 struct distributed_actor_state 8bd5e771659d
 struct distributed_actor_state_message 51a56e04a536
-struct distributed_bomb_state a38b86e81046
+struct distributed_bomb_state ef9112ff64ae
 struct distributed_career_result_message c5a2a0f80fe9
 struct distributed_career_start_message 5e6ff6b814ef
 struct distributed_chat_config dfa4e32efe1e

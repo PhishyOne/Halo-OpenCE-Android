@@ -1,4 +1,4 @@
-/* Bomb Plant: host-authoritative single-site demolition on stock CTF bases. */
+/* Bomb Plant: host-authoritative two-site demolition using authored map locations. */
 #include "cseries.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -24,7 +24,40 @@
 void platform_log(char const *format,...);
 static struct game_engine engine,base;
 static struct distributed_bomb_state state;
-static real_point3d anchors[2];
+static real_point3d anchors[2],map_sites[2][2];
+static int attack_site;
+static real_point3d site_point(int site)
+{
+    real_point3d point;
+    point.x=state.sites[site][0];point.y=state.sites[site][1];point.z=state.sites[site][2];
+    return point;
+}
+static void round_sites(void)
+{
+    int i,j;
+    for(i=0;i<2;i++)for(j=0;j<3;j++)state.sites[i][j]=map_sites[1-state.attack_team][i].xyz[j];
+    state.site_count=2;state.planted_site=-1;
+}
+/* Site B must be separated from A, on the defending half of the map and
+ * reachable on foot from both bases. Prefer lateral separation over moving
+ * the objective straight toward the attackers' spawn. */
+static void site_candidate(int side,real_point3d const *candidate,real *best)
+{
+    real_point3d ground,other;
+    real ax=candidate->x-anchors[side].x,ay=candidate->y-anchors[side].y;
+    real bx=candidate->x-anchors[1-side].x,by=candidate->y-anchors[1-side].y;
+    real dx=anchors[side].x-anchors[1-side].x,dy=anchors[side].y-anchors[1-side].y;
+    real separation=ax*ax+ay*ay,span=dx*dx+dy*dy;
+    real lateral=ax*dy-ay*dx,score;
+    if(!(candidate->z>=-100000.0f && candidate->z<=100000.0f))return;
+    if(!(separation>=36.0f && separation<=span*0.5625f && separation<(bx*bx+by*by)*0.8f))return;
+    score=separation+lateral*lateral/span;
+    if(score<=*best || !bots_objective_route(&anchors[side],candidate,&ground) ||
+       !bots_objective_route(&anchors[1-side],&ground,&other))return;
+    ax=ground.x-anchors[side].x;ay=ground.y-anchors[side].y;
+    if(ax*ax+ay*ay<36.0f)return;
+    *best=score;map_sites[side][1]=ground;
+}
 static int map_checked,map_valid;
 static long old_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static long action_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
@@ -63,6 +96,7 @@ static boolean map_check(void)
     struct scenario *scenario;
     short side, i;
     boolean spawn[2]={FALSE,FALSE};
+    if(network_game_distributed_client())return state.site_count==2;
     if(map_checked) return map_valid;
     scenario=global_scenario_get();
     if(!scenario) return FALSE;
@@ -86,6 +120,26 @@ static boolean map_check(void)
         /* Also rejects NaN and coincident anchors. */
         if(!(distance>36.0f && distance<100000000.0f)) return FALSE;
     }
+    for(side=0;side<2;side++) {
+        real best=-1.0f;
+        map_sites[side][0]=anchors[side];
+        for(i=0;i<player_get_starting_location_count();i++) {
+            struct player_starting_location const *location=player_get_starting_location(i);
+            if(location && match_game_type(game_engine_ctf,4,location->game_types))
+                site_candidate(side,&location->position,&best);
+        }
+        for(i=0;i<scenario->netgame_equipment.count;i++) {
+            struct scenario_netgame_equipment *equipment=TAG_BLOCK_GET_ELEMENT(
+                &scenario->netgame_equipment,i,struct scenario_netgame_equipment);
+            site_candidate(side,&equipment->position,&best);
+        }
+        if(best<0) {
+            platform_log("bomb: no separated walkable B site for team %d",side);
+            return FALSE;
+        }
+    }
+    round_sites();state.revision++;
+    platform_log("bomb: A/B sites validated for both defending teams");
     map_valid=1;
     return TRUE;
 }
@@ -131,19 +185,54 @@ static long carrier(void)
            participant(it.datum_index))return it.datum_index;
     return NONE;
 }
+static int site_at(real_point3d const *position)
+{
+    int i;
+    for(i=0;i<state.site_count;i++) {
+        real_point3d point=site_point(i);
+        if(near(position,&point,2.0f))return i;
+    }
+    return -1;
+}
+/* One bot recovers or defuses; the rest cover. Stable slot tie-breaks keep
+ * them from swapping roles every tick. A human holding Action keeps priority. */
+static long nearest_bot(int team,real_point3d const *point)
+{
+    struct data_iterator it;
+    struct player_datum *p;
+    struct unit_datum *u;
+    long chosen=NONE;
+    real best=REAL_MAX;
+    data_iterator_new(&it,player_data);
+    while((p=(struct player_datum*)data_iterator_next(&it))!=NULL) {
+        real x,y,z,distance;
+        if(p->team_index!=team || !bots_machine_is_bot(p->network_player_data.machine_index))continue;
+        u=participant(it.datum_index);
+        if(!u || u->object.parent_object_index!=NONE)continue;
+        if(DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index)==state.actor_slot)return it.datum_index;
+        x=u->object.position.x-point->x;y=u->object.position.y-point->y;z=u->object.position.z-point->z;
+        distance=x*x+y*y+z*z;
+        if(distance<best) {best=distance;chosen=it.datum_index;}
+    }
+    return chosen;
+}
 /* 1 = planting, 2 = defusing. Pickups are automatic for living attackers. */
 static int interaction(long index)
 {
     struct player_datum *p=player_try_and_get(index);
     struct unit_datum *u=living(p);
+    real_point3d point;
     if(!p||!u||u->object.parent_object_index!=NONE||!map_check())return 0;
     if(!network_game_distributed_client()&&!participant(index))return 0;
     if(state.phase==BOMB_ACTIVE&&state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index)&&
        state.carrier_identity==bomb_identity(index)&&p->team_index==state.attack_team&&
-       near(&u->object.position,&anchors[1-state.attack_team],2.0f))return 1;
-    if(state.phase==BOMB_PLANTED&&p->team_index==1-state.attack_team&&
-       near(&u->object.position,&anchors[1-state.attack_team],2.0f))return 2;
-    return 0;
+       site_at(&u->object.position)>=0)return 1;
+    if(state.phase!=BOMB_PLANTED || p->team_index!=1-state.attack_team)return 0;
+    point=site_point(state.planted_site);
+    if(!near(&u->object.position,&point,2.0f))return 0;
+    if(bots_machine_is_bot(p->network_player_data.machine_index) &&
+       nearest_bot(1-state.attack_team,&point)!=index)return 0;
+    return 2;
 }
 boolean bomb_player_action(long index,struct player_action const *action)
 {
@@ -165,24 +254,60 @@ static void clear_actor(void)
 }
 static void goals(void)
 {
-    real_point3d position;
+    real_point3d position,site;
+    int i;
     if((state.phase!=BOMB_ACTIVE&&state.phase!=BOMB_PLANTED)||!map_check()) {
-        game_engine_clear_goal_position(0);game_engine_clear_goal_position(1);return;
+        for(i=0;i<3;i++)game_engine_clear_goal_position((short)i);
+        return;
+    }
+    for(i=0;i<2;i++) {
+        site=site_point(i);
+        game_engine_set_goal_position((short)i,&site,0.5f,"default",NONE,NONE,NONE);
     }
     position.x=state.position[0];position.y=state.position[1];position.z=state.position[2];
-    game_engine_set_goal_position(0,&anchors[1-state.attack_team],0.5f,"default",NONE,NONE,NONE);
-    /* Attackers track their carrier/drop; everyone sees a planted bomb. */
-    game_engine_set_goal_position(1,&position,0.5f,"default",NONE,
+    game_engine_set_goal_position(2,&position,0.5f,"default",NONE,
         state.phase==BOMB_PLANTED?NONE:state.attack_team,NONE);
+}
+boolean bomb_bot_committed(long index)
+{
+    struct player_datum *p=player_try_and_get(index);
+    real_point3d point;
+    if(!bomb_enabled()||!p||!participant(index))return FALSE;
+    if(state.phase==BOMB_ACTIVE && p->team_index==state.attack_team) {
+        if(state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))return TRUE;
+        point.x=state.position[0];point.y=state.position[1];point.z=state.position[2];
+        return state.carrier_slot==-1 && nearest_bot(state.attack_team,&point)==index;
+    }
+    if(state.phase!=BOMB_PLANTED || p->team_index!=1-state.attack_team)return FALSE;
+    point=site_point(state.planted_site);
+    return nearest_bot(1-state.attack_team,&point)==index;
 }
 boolean bomb_bot_goal(long index,real_point3d *point)
 {
     struct player_datum *p=player_try_and_get(index);
-    if(!bomb_enabled()||!p||!map_check()||
+    real_point3d center;
+    struct unit_datum *owner;
+    long ordinal=0;
+    struct data_iterator it;
+    struct player_datum *other;
+    if(!bomb_enabled()||!p||!participant(index)||!map_check()||
        (state.phase!=BOMB_ACTIVE&&state.phase!=BOMB_PLANTED))return FALSE;
-    if(state.phase==BOMB_ACTIVE&&p->team_index==state.attack_team&&state.carrier_slot==-1) {
-        point->x=state.position[0];point->y=state.position[1];point->z=state.position[2];
-    } else *point=anchors[1-state.attack_team];
+    data_iterator_new(&it,player_data);
+    while((other=(struct player_datum*)data_iterator_next(&it))!=NULL) {
+        if(it.datum_index==index)break;
+        if(other->team_index==p->team_index && participant(it.datum_index))ordinal++;
+    }
+    if(state.phase==BOMB_PLANTED)center=site_point(state.planted_site);
+    else if(p->team_index!=state.attack_team)center=site_point((int)(ordinal%2));
+    else if(state.carrier_slot==-1) {
+        center.x=state.position[0];center.y=state.position[1];center.z=state.position[2];
+    } else if(state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))center=site_point(attack_site);
+    else {
+        owner=participant(carrier());
+        center=owner?owner->object.position:site_point(attack_site);
+    }
+    *point=center;
+    if(!bomb_bot_committed(index))bots_objective_cover(&center,ordinal,point);
     return TRUE;
 }
 static void abort_match(long now)
@@ -221,7 +346,7 @@ static void stage_reset(long now)
     }
     state.round_index++;state.attack_team=(state.game_number&1)^(state.round_index&1);
     state.phase=BOMB_WAITING;state.phase_tick=now;state.reason=BOMB_NONE;
-    ready_since=NONE;clear_actor();state.revision++;
+    round_sites();ready_since=NONE;clear_actor();state.revision++;
 }
 static void update_interaction(long now)
 {
@@ -251,12 +376,14 @@ static void update_interaction(long now)
     if(state.progress>=(state.phase==BOMB_PLANTED?BOMB_DEFUSE_TICKS:BOMB_PLANT_TICKS)) {
         if(state.phase==BOMB_PLANTED)finish_round(now,BOMB_DEFUSED);
         else {
-            state.phase=BOMB_PLANTED;state.phase_tick=now;
-            state.position[0]=anchors[1-state.attack_team].x;
-            state.position[1]=anchors[1-state.attack_team].y;
-            state.position[2]=anchors[1-state.attack_team].z;
+            int site=site_at(&u->object.position);
+            real_point3d point;
+            if(site<0){clear_actor();return;}
+            point=site_point(site);
+            state.phase=BOMB_PLANTED;state.phase_tick=now;state.planted_site=site;
+            state.position[0]=point.x;state.position[1]=point.y;state.position[2]=point.z;
             state.carrier_slot=-1;state.carrier_identity=0;clear_actor();
-            platform_log("bomb: planted in round %ld",(long)state.round_index+1);
+            platform_log("bomb: planted at site %c in round %ld",'A'+site,(long)state.round_index+1);
         }
     }
 }
@@ -306,6 +433,7 @@ static void update(void)
                 round_units[slot]=p->unit_index;round_identity[slot]=bomb_identity(it.datum_index);round_team[slot]=p->team_index;
             }
         }
+        attack_site=local_random_range(0,2);
         state.phase=BOMB_ACTIVE;state.phase_tick=now;
         state.carrier_slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(candidate);state.carrier_identity=bomb_identity(candidate);
         u=participant(candidate);
@@ -318,7 +446,11 @@ static void update(void)
         if(reason!=BOMB_NONE){finish_round(now,reason);return;}
         if(state.phase==BOMB_ACTIVE) {
             owner=carrier();
-            if(owner==NONE){state.carrier_slot=-1;state.carrier_identity=0;}
+            if(owner==NONE){
+                if(state.carrier_slot!=-1)platform_log("bomb: carrier lost, dropped at %.2f %.2f %.2f",
+                    state.position[0],state.position[1],state.position[2]);
+                state.carrier_slot=-1;state.carrier_identity=0;
+            }
             if(state.carrier_slot==-1) {
                 data_iterator_new(&it,player_data);
                 while((p=(struct player_datum*)data_iterator_next(&it))!=NULL) {
@@ -327,7 +459,8 @@ static void update(void)
                     pos.x=state.position[0];pos.y=state.position[1];pos.z=state.position[2];
                     if(p->team_index==state.attack_team&&u&&u->object.parent_object_index==NONE&&near(&u->object.position,&pos,1.5f)) {
                         state.carrier_slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index);
-                        state.carrier_identity=bomb_identity(it.datum_index);owner=it.datum_index;break;
+                        state.carrier_identity=bomb_identity(it.datum_index);owner=it.datum_index;
+                        platform_log("bomb: recovered by slot %ld",(long)state.carrier_slot);break;
                     }
                 }
             }
@@ -371,7 +504,7 @@ static boolean init(void)
     struct game_variant *v=game_engine_get_variant();
     csmemset(&state,0,sizeof(state));
     state.game_number=network_game_get_game()?network_game_get_number_of_games_played():0;
-    state.attack_team=state.game_number&1;state.carrier_slot=-1;state.actor_slot=-1;
+    state.attack_team=state.game_number&1;state.carrier_slot=-1;state.actor_slot=-1;state.planted_site=-1;
     map_checked=map_valid=0;ready_since=last_update=NONE;
     csmemset(old_units,0xff,sizeof(old_units));csmemset(round_units,0xff,sizeof(round_units));
     csmemset(round_identity,0,sizeof(round_identity));csmemset(round_team,0xff,sizeof(round_team));
@@ -394,12 +527,15 @@ struct game_engine *bomb_engine_get(struct game_engine const *slayer)
 void bomb_format_title(long index,wchar_t *title)
 {
     struct player_datum *p=player_try_and_get(index);
+    struct unit_datum *u=living(p);
+    long distance[2]={0,0};
+    int i;
     long ticks=MAX(0,(state.phase==BOMB_PLANTED?BOMB_FUSE_TICKS:BOMB_ROUND_TICKS)-(game_time_get()-state.phase_tick));
-    wchar_t const *task=state.phase==BOMB_PLANTED?L"DEFEND BOMB":L"PLANT AT SITE";
-    if(p&&p->team_index!=state.attack_team)task=state.phase==BOMB_PLANTED?L"HOLD ACTION TO DEFUSE":L"DEFEND SITE";
+    wchar_t const *task=state.phase==BOMB_PLANTED?L"DEFEND BOMB":L"PLANT AT A OR B";
+    if(p&&p->team_index!=state.attack_team)task=state.phase==BOMB_PLANTED?L"HOLD ACTION TO DEFUSE":L"DEFEND A AND B";
     else if(state.phase==BOMB_ACTIVE&&state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))task=L"CARRYING BOMB: HOLD ACTION";
     if(state.phase==BOMB_FINISHED)
-        usnprintf(title,80,state.reason==BOMB_ABORTED?L"Bomb Run unavailable: needs two teams and CTF bases":L"Bomb Run finished | Red %d - Blue %d",state.score[0],state.score[1]);
+        usnprintf(title,80,state.reason==BOMB_ABORTED?L"Bomb Run unavailable: needs teams and two walkable sites":L"Bomb Run finished | Red %d - Blue %d",state.score[0],state.score[1]);
     else if(state.phase==BOMB_WAITING)
         usnprintf(title,80,L"Bomb Run %d/%d | Preparing teams",state.round_index+1,BOMB_ROUNDS);
     else if(state.phase==BOMB_INTERMISSION)
@@ -408,7 +544,19 @@ void bomb_format_title(long index,wchar_t *title)
         usnprintf(title,80,L"%s %d%% | %ld:%02ld | R%d B%d",state.phase==BOMB_PLANTED?L"DEFUSING":L"PLANTING",
             state.progress*100/(state.phase==BOMB_PLANTED?BOMB_DEFUSE_TICKS:BOMB_PLANT_TICKS),
             ticks/1800,(ticks/30)%60,state.score[0],state.score[1]);
+    else if(state.phase==BOMB_PLANTED)
+        usnprintf(title,80,L"%s AT %s | %ld:%02ld | R%d B%d",task,
+            state.planted_site==0?L"A":L"B",ticks/1800,(ticks/30)%60,state.score[0],state.score[1]);
     else usnprintf(title,80,L"%s | %ld:%02ld | R%d B%d",task,ticks/1800,(ticks/30)%60,state.score[0],state.score[1]);
+    if(state.phase==BOMB_ACTIVE && state.actor_slot<0 && u && state.site_count==2) {
+        for(i=0;i<2;i++) {
+            real x=u->object.position.x-state.sites[i][0],y=u->object.position.y-state.sites[i][1];
+            real z=u->object.position.z-state.sites[i][2];
+            distance[i]=(long)(sqrt(x*x+y*y+z*z)*3.048f);
+        }
+        usnprintf(title,80,L"%s | A:%ldm B:%ldm | %ld:%02ld | R%d B%d",task,
+            distance[0],distance[1],ticks/1800,(ticks/30)%60,state.score[0],state.score[1]);
+    }
     title[79]=0;
 }
 long bomb_write_network_state(byte *buffer,long size)

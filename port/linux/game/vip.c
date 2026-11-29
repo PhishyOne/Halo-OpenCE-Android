@@ -230,7 +230,8 @@ static void finish_round(long now,int reason)
 
 static void update(void)
 {
-    long now, candidate=NONE, bot=NONE;
+    long now, candidate, candidates[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+    short eligible=0;
     int count[2]={0,0}, ready=1, reason;
     struct data_iterator it;
     struct player_datum *p;
@@ -258,11 +259,8 @@ static void update(void)
         if(!u||!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS)||old_units[slot]==p->unit_index) {
             ready=0;continue;
         }
-        if(p->team_index==state.escort_team) {
-            if(bots_machine_is_bot(p->network_player_data.machine_index)) {
-                if(bot==NONE) bot=it.datum_index;
-            } else if(candidate==NONE) candidate=it.datum_index;
-        }
+        if(p->team_index==state.escort_team && eligible<HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+            candidates[eligible++]=it.datum_index;
     }
     if(state.phase==VIP_WAITING) {
         if(now-state.phase_tick>=VIP_WAIT_LIMIT) {
@@ -271,8 +269,10 @@ static void update(void)
         if(!ready||!count[0]||!count[1]) {ready_since=NONE;return;}
         if(ready_since==NONE) ready_since=now;
         if(now-ready_since<VIP_STAGE_TICKS) return;
-        if(candidate==NONE) candidate=bot;
-        if(candidate==NONE) return;
+        if(!eligible) return;
+        /* Host draws once per round, uniformly across humans and bots.
+         * Local randomness does not perturb the shared simulation seed. */
+        candidate=candidates[local_random_range(0,eligible)];
         p=player_try_and_get(candidate);u=living(p);
         if(!u||u->object.maximum_shield_vitality<=0.0f) {
             vip_abort(&state,(int)now);game_engine_end_game();return;

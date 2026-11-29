@@ -9,6 +9,8 @@ struct distributed_bomb_state {
     int32_t score[2], reason;
     float position[3];
     int32_t actor_slot, progress;
+    float sites[2][3];
+    int32_t site_count, planted_site;
 };
-typedef char verify_distributed_bomb_state_size[sizeof(struct distributed_bomb_state)==64?1:-1];
+typedef char verify_distributed_bomb_state_size[sizeof(struct distributed_bomb_state)==96?1:-1];
 #endif

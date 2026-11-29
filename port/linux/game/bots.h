@@ -12,6 +12,7 @@ drawn for them. */
 
 struct player_action;
 struct network_player;
+union real_point3d;
 
 /* Offline stress-test ceiling: 127 synthetic machines + host machine 0.
    LAN bots are a SEPARATE opt-in 64-bot experiment and reserve only
@@ -50,6 +51,12 @@ void bots_network_player(long bot_index, struct network_player *player);
 tick, into the actions of the players by their index; nothing outside a
 local game */
 void bots_update_actions(struct player_action *actions);
+
+/* Ground and validate a complete walkable route for an authored objective.
+ * Cover chooses existing map locations, never an untested offset through a wall. */
+boolean bots_objective_route(union real_point3d const *start, union real_point3d const *goal,
+    union real_point3d *ground);
+boolean bots_objective_cover(union real_point3d const *center, long ordinal, union real_point3d *point);
 
 /* a map's start and end (players.c) */
 void bots_initialize_for_new_map(void);
