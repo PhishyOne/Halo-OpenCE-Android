@@ -20,7 +20,7 @@ struct path_input {long ignore_target_object_index;};
 struct path_state {void *structure;int node_count;};
 struct path_result {int valid,step_count,steps_finish_path;};
 static struct {int map_ready,roam_point_count;struct path_state *search;real_point3d roam_points[8];} bots_globals;
-static int missing_surface,missing_node,empty_search,invalid_path,prepared;
+static int missing_surface,missing_node,empty_search,prepared;
 static void *source;
 static struct {void *source;int structure;} bots_paths;
 static void bots_prepare_map(void) {bots_globals.map_ready=1;prepared++;}
@@ -33,7 +33,8 @@ static int bots_paths_copy(void) {return TRUE;}
 static void path_state_destination(struct path_state *s,real_point3d *g,long last,float radius) {(void)s;assert(g->z==0&&last==2&&radius==1000);}
 static void path_state_find(struct path_state *s) {(void)s;}
 static long path_node_from_hash_table(struct path_state *s,long last) {(void)s;(void)last;return missing_node?NONE:0;}
-static int path_state_build_path(struct path_state *s,struct path_result *path) {(void)s;path->valid=!invalid_path;path->step_count=2;path->steps_finish_path=FALSE;return !invalid_path;}
+/* No path_state_build_path stub: map-location validation must not enter
+ * obstacle avoidance, which requires a live source unit. */
 #include "bomb_routes.inc"
 int main(void) {
     real_point3d a={1,0,2},b={2,0,2},ground,center={0,0,0},point;
@@ -42,7 +43,6 @@ int main(void) {
     missing_surface=1;assert(!bots_objective_route(&a,&b,&ground));missing_surface=0;
     missing_node=1;assert(!bots_objective_route(&a,&b,&ground));missing_node=0;
     empty_search=1;assert(!bots_objective_route(&a,&b,&ground));empty_search=0;
-    invalid_path=1;assert(!bots_objective_route(&a,&b,&ground));invalid_path=0;
     assert(!bots_objective_cover(&center,0,&point));
     bots_globals.roam_point_count=4;
     bots_globals.roam_points[0]=(real_point3d){5,0,0};

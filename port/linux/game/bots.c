@@ -1403,7 +1403,6 @@ boolean bots_objective_route(real_point3d const *start, real_point3d const *goal
 {
     struct path_input input;
     struct path_state *search;
-    struct path_result path;
     real_point3d origin;
     long first,last;
     if (!bots_globals.map_ready) bots_prepare_map();
@@ -1423,8 +1422,12 @@ boolean bots_objective_route(real_point3d const *start, real_point3d const *goal
     path_state_destination(search,ground,last,1000.0f);
     path_state_find(search);
     if (search->node_count<=0 || path_node_from_hash_table(search,last)==NONE) return FALSE;
-    csmemset(&path,0,sizeof(path));
-    return path_state_build_path(search,&path) && path.valid && path.step_count>0;
+    /* This search joins map locations, not a moving unit. The path builder's
+     * obstacle avoidance requires a live source object and dereferences it;
+     * NONE here crashes as soon as Bomb Run validates a reachable site.
+     * Finding the destination node proves the complete surface route without
+     * invoking the actor-only smoothing and obstacle-avoidance pass. */
+    return TRUE;
 }
 
 boolean bots_objective_cover(real_point3d const *center, long ordinal, real_point3d *point)
