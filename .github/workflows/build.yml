@@ -54,7 +54,7 @@ env:
 
 jobs:
   linux:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' }}
+    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
     # Arch Linux has what the build needs as packages: clang 22 (for the
     # profile-guided optimisation in pgo/), and CMake, pkg-config and
     # wayland-scanner for the SDL 3 that the portable build brings. The build
@@ -105,11 +105,11 @@ jobs:
           retention-days: 3
 
       - name: Bomb Run native startup regression
-        if: github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/bomb-patrol-v99'
+        if: github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99'
         run: python -m pytest -q tools/stagekit/tests/test_bomb_startup.py --basetemp=dist/bomb-startup-test
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && (github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/bomb-patrol-v99') }}
+        if: ${{ always() && (github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99') }}
         with:
           name: halo-bomb-startup-logs
           path: |
@@ -171,8 +171,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/bomb-patrol-v99' && '99' || github.ref_name == 'halo/bomb-startup-v98' && '98' || github.ref_name == 'halo/recording-v97' && '97' || github.ref_name == 'halo/recording-v96' && '96' || github.ref_name == 'halo/royale-world-v95' && '95' || github.ref_name == 'halo/royale-island-v94' && '94' || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') && '93' || '' }}
-      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98')) && 'true' || 'false' }}
+      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/stock-map-export-v100' && '100' || github.ref_name == 'halo/bomb-patrol-v99' && '99' || github.ref_name == 'halo/bomb-startup-v98' && '98' || github.ref_name == 'halo/recording-v97' && '97' || github.ref_name == 'halo/recording-v96' && '96' || github.ref_name == 'halo/royale-world-v95' && '95' || github.ref_name == 'halo/royale-island-v94' && '94' || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') && '93' || '' }}
+      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98')) && 'true' || 'false' }}
     steps:
       - name: Install the toolchain
         run: |
@@ -206,7 +206,7 @@ jobs:
       # tarball supplies the exact byte-identical pinned musl 1.2.5 source.
       # Verify SHA-256 before extraction; do not change the pinned version.
       - name: Restore pinned musl source from verified mirror
-        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') }}
+        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') }}
         run: |
           if [ ! -f build/android/third_party/musl-1.2.5/include/stdio.h ]; then
             mkdir -p build/android/third_party
@@ -241,7 +241,7 @@ jobs:
           fi
 
       - name: Debug
-        if: ${{ !inputs.android_only && github.ref_name != 'halo/royale-glide-v93' && github.ref_name != 'halo/royale-island-v94' && github.ref_name != 'halo/royale-world-v95' && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' }}
+        if: ${{ !inputs.android_only && github.ref_name != 'halo/royale-glide-v93' && github.ref_name != 'halo/royale-island-v94' && github.ref_name != 'halo/royale-world-v95' && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
         env:
           HALO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 tools/ci_build.py android debug
@@ -249,7 +249,7 @@ jobs:
       # Source-only objective policy and launcher checks run before
       # expensive native compilation when the isolated build is selected.
       - name: Test bot objectives and Android launcher
-        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') }}
+        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') }}
         run: |
           python3 tools/test_royale_drop.py -v
           python3 tools/test_bot_objective_policy.py -v
@@ -465,6 +465,8 @@ jobs:
           java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.RecordingLogTest
           javac -cp "$RUNNER_TEMP/halo-test-classes" -d "$RUNNER_TEMP/halo-test-classes" port/android/app/src/main/java/com/halo/decomp/RecordingSpace.java tools/lan/RecordingSpaceTest.java
           java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.RecordingSpaceTest
+          javac -cp "$RUNNER_TEMP/halo-test-classes" -d "$RUNNER_TEMP/halo-test-classes" port/android/app/src/main/java/com/halo/decomp/StockMultiplayerArchive.java tools/lan/StockMultiplayerArchiveTest.java
+          java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.StockMultiplayerArchiveTest
           javac -d "$RUNNER_TEMP/halo-test-classes" port/android/app/src/main/java/com/halo/decomp/CommanderConfig.java tools/lan/CommanderConfigTest.java
           java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.CommanderConfigTest
           javac -cp "$RUNNER_TEMP/halo-test-classes" -d "$RUNNER_TEMP/halo-test-classes" port/android/app/src/main/java/com/halo/decomp/KillstreakConfig.java tools/lan/KillstreakConfigTest.java tools/lan/IndependentModesTest.java
@@ -477,7 +479,7 @@ jobs:
         run: python3 tools/ci_build.py android release
 
       - name: Verify packaged native-menu fonts and game image
-        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') }}
+        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-startup-v98') }}
         run: |
           python3 tools/verify_android_ui_assets.py dist/halo-android-release/app-release.apk
           python3 tools/verify_android_icon_v40.py dist/halo-android-release/app-release.apk
@@ -490,7 +492,7 @@ jobs:
         run: ccache --show-stats
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' }}
+        if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
         with:
           name: halo-android-debug
           path: dist/halo-android-debug
@@ -503,7 +505,7 @@ jobs:
           retention-days: 3
 
   windows:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' }}
+    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
     # The runner image has LLVM, Python and Visual Studio's x86 libraries and
     # Windows SDK.
     runs-on: windows-2025
@@ -578,7 +580,7 @@ jobs:
           retention-days: 3
 
   web:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' }}
+    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
     # Emscripten (emsdk, the version below, cached) builds the web port's
     # site (port/web/README.md); the tests check its graph, the page's
     # importer and service worker, its sockets, that it starts in a
@@ -850,7 +852,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   notify:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && !cancelled() }}
+    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' && !cancelled() }}
     # A Discord embed for the run, to the DISCORD_WEBHOOK secret (nothing
     # without it): green when every platform built, red when one did not,
     # with each platform's result, this run's release (main only), and links

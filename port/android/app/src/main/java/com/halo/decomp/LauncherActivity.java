@@ -72,6 +72,7 @@ public class LauncherActivity extends Activity {
     private static final int PICK_ADMIN_CAMPAIGN_ARCHIVE = 12;
     private static final int PICK_REEL_CONSENT = 13;
     private static final int PICK_REEL_EXPORT = 14;
+    private static final int PICK_STOCK_MULTIPLAYER_ARCHIVE = 15;
     private static final String STATE_STOCK_MAP_TRANSFER = "stock-map-transfer";
     // Halo-style HUD colours. Native Android widgets remain accessible,
     // including the system file picker and LAN diagnostics.
@@ -92,7 +93,7 @@ public class LauncherActivity extends Activity {
     private Button pick;
     private TextView repairStatus;
     private ProgressBar mapAuditProgress;
-    private Button shareMapsButton, receiveMapsButton, repairHostButton;
+    private Button shareMapsButton, receiveMapsButton, repairHostButton, stockMultiplayerExportButton;
     private LinearLayout stockMapResults;
     private LinearLayout dashboardPanel;
     private LanBoardUi socialUi;
@@ -1361,8 +1362,7 @@ public class LauncherActivity extends Activity {
         recordingStatusButton.setOnClickListener(view -> showRecordingStatus());
         toolsPage.addView(recordingStatusButton, new LinearLayout.LayoutParams(-1, dp(44)));
 
-        // Seven visible user actions. Preserve validation/rollback in the
-        // underlying import and repair helpers, not in more menu buttons.
+        // Map import, repair and read-only stock-cache export share the busy gate.
         LinearLayout repairPanel = hudPanel();
         toolsPage.addView(repairPanel);
         repairPanel.addView(hudSection("MAP MANAGEMENT"));
@@ -1393,6 +1393,21 @@ public class LauncherActivity extends Activity {
         receiveMapsButton.setText("RECEIVE MAPS");
         hudButton(receiveMapsButton, false);
         toolsPair(repairPanel, shareMapsButton, receiveMapsButton);
+        stockMultiplayerExportButton = new Button(this);
+        stockMultiplayerExportButton.setText("EXPORT STOCK MULTIPLAYER");
+        hudButton(stockMultiplayerExportButton, false);
+        stockMultiplayerExportButton.setOnClickListener(v -> {
+            if(repairBusy || gameProcessStatus()!=0) {
+                repairStatus.setText("Close Halo and finish the current map operation first.");
+                return;
+            }
+            Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("application/zip");
+            picker.putExtra(Intent.EXTRA_TITLE,"Halo-Stock-Multiplayer.zip");
+            startActivityForResult(picker,PICK_STOCK_MULTIPLAYER_ARCHIVE);
+        });
+        repairPanel.addView(stockMultiplayerExportButton);
 
         TextView transferStatus = lanText("", 12);
         revealStatus(transferStatus);
@@ -1903,7 +1918,7 @@ public class LauncherActivity extends Activity {
     private void setMapToolsBusy(boolean busy) {
         repairBusy = busy;
         Button[] actions = { playButton, stockCampaignAuditButton, repairHostButton,
-            shareMapsButton, receiveMapsButton, customMapImportButton,
+            shareMapsButton, receiveMapsButton, customMapImportButton, stockMultiplayerExportButton,
             campaignBackupButton, campaignRestoreButton, stockCampaignImportButton,
             stockCampaignExportButton, customMapFolderButton, customMapZipButton };
         for (Button action : actions) if (action != null) action.setEnabled(!busy);
@@ -2087,6 +2102,20 @@ public class LauncherActivity extends Activity {
                     result.sha256.substring(0, 12) + "...). Send this file " +
                     "privately to the other phone and choose " +
                     "IMPORT MAPS OR REPAIR ZIP. Halo detects the level automatically.";
+            }
+        });
+    }
+
+    private void exportStockMultiplayer(Uri document) {
+        runMapRepair("Exporting original multiplayer maps...", () -> {
+            try(OutputStream output=getContentResolver().openOutputStream(document,"wt")) {
+                if(output==null)throw new java.io.IOException("Android could not create the archive.");
+                StockMultiplayerArchive.Report result=StockMultiplayerArchive.export(dataRoot,output,
+                    (name,index,total) -> handler.post(() -> repairStatus.setText(
+                        "Exporting stock map "+index+"/"+total+": "+name)));
+                return "Stock multiplayer export saved: "+result.files+"/"+result.total+
+                    " original files ("+(result.bytes/1048576)+" MiB). Includes UI and a checksum inventory. "+
+                    "Native map testing is still required. Save this ZIP in Download/Halo for testing.";
             }
         });
     }
@@ -2588,6 +2617,11 @@ public class LauncherActivity extends Activity {
         }
         if (requestCode == PICK_STOCK_MAP_IMPORT) {
             if (resultCode == RESULT_OK && data != null) importStockMapRepairs(data);
+            return;
+        }
+        if(requestCode==PICK_STOCK_MULTIPLAYER_ARCHIVE) {
+            if(resultCode==RESULT_OK && data!=null && data.getData()!=null)
+                exportStockMultiplayer(data.getData());
             return;
         }
         if (requestCode == PICK_STOCK_MAP_EXPORT) {

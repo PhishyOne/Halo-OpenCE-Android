@@ -1,4 +1,4 @@
-"""Seven-action Tools and plain-English IP labels."""
+"""Map tools, stock-cache export and plain-English IP labels."""
 from pathlib import Path
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
@@ -6,11 +6,12 @@ J=ROOT/"port/android/app/src/main/java/com/halo/decomp"
 class SimpleToolsTest(unittest.TestCase):
     def test_actions_and_progress(self):
         s=(J/"LauncherActivity.java").read_text()
-        tools=s[s.index("// Seven visible user actions."):s.index("// Compact action over")]
-        for title in ("CHECK MY MAPS","REPAIR FROM HOST","SHARE MAPS","RECEIVE MAPS",
+        tools=s[s.index("// Map import, repair and read-only stock-cache export"):s.index("// Compact action over")]
+        for title in ("CHECK MY MAPS","REPAIR FROM HOST","SHARE MAPS","RECEIVE MAPS","EXPORT STOCK MULTIPLAYER",
                       "IMPORT MAPS","BACK UP CAMPAIGN PROGRESS","RESTORE CAMPAIGN BACKUP"):
             self.assertEqual(tools.count('setText("'+title+'")'),1,title)
-        self.assertEqual(tools.count('new Button(this)'),8) # seven + contextual stop
+        self.assertEqual(tools.count('new Button(this)'),9) # eight + contextual stop
+        self.assertIn('customMapImportButton, stockMultiplayerExportButton',s)
         self.assertIn("mapAuditProgress.setVisibility(View.GONE)",tools)
         self.assertIn("repairPanel.addView(stockMapResults)",tools)
         self.assertIn("if (check.passed) continue;",s)
