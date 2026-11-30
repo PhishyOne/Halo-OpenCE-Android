@@ -29,12 +29,12 @@ def team_sites(path):
     assert data[ref+36:ref+48] == bytes(12)
     starts = bytearray()
     for team, x in ((0, -30), (1, 30)):
-        for index in range(8):
+        for index in range(16):
             start = bytearray(0x34)
-            struct.pack_into('<4f6h', start, 0, x, (index-4)*3, .2, 0,
+            struct.pack_into('<4f6h', start, 0, x, (index-8)*3, .2, 0,
                              team, 0, 12, 0, 0, 0)
             starts += start
-    struct.pack_into('<II', data, ref, 16, base + len(data) - offset)
+    struct.pack_into('<II', data, ref, 32, base + len(data) - offset)
     data += starts
     flags = bytearray()
     for team, x in ((0, -30), (1, 30)):
@@ -62,7 +62,7 @@ def test_nine_bots_and_reachable_sites_start(stagekit, tmp_path, mode):
                     str(tmp_path/'custom_maps/bootstrap.map')], check=True)
     game = runner.launch(tmp_path, 'walk', '127.34.0.10', '127.34.0.11',
         'host:custom_maps\\void:'+mode, init='map_name custom_maps\\bootstrap\n',
-        HALO_NETWORK_TEST_START='2', HALO_BOTS_SYSTEM_LINK='9',
+        HALO_NETWORK_TEST_START='8', HALO_BOTS_SYSTEM_LINK='9',
         HALO_BOT_TEAMS='against', HALO_BOT_SKILL='heroic')
     try:
         start = runner.play_slice(tmp_path/'game.log', 6, [game])
