@@ -27,10 +27,10 @@ static void bots_prepare_map(void) {bots_globals.map_ready=1;prepared++;}
 static long bots_surface_below(real_point3d const *p,real_point3d *g) {*g=*p;g->z=0;return missing_surface?NONE:(long)p->x;}
 static long bots_object_at(real_point3d const *p) {(void)p;return NONE;}
 static void path_input_new(struct path_input *p,float radius,int ignore,long unit) {(void)p;assert(radius==.25f&&!ignore&&unit==NONE);}
-static void path_input_set_start(struct path_input *p,real_point3d *point,long first) {(void)p;assert(point->z==0&&first==1);}
+static void path_input_set_start(struct path_input *p,real_point3d *point,long first) {(void)p;assert(point->z==0&&first==(long)point->x);}
 static void path_state_new(struct path_input *p,struct path_state *s,void *debug) {(void)p;(void)debug;s->node_count=empty_search?0:1;s->structure=source;}
 static int bots_paths_copy(void) {return TRUE;}
-static void path_state_destination(struct path_state *s,real_point3d *g,long last,float radius) {(void)s;assert(g->z==0&&last==2&&radius==1000);}
+static void path_state_destination(struct path_state *s,real_point3d *g,long last,float radius) {(void)s;assert(g->z==0&&last==(long)g->x&&radius==1000);}
 static void path_state_find(struct path_state *s) {(void)s;}
 static long path_node_from_hash_table(struct path_state *s,long last) {(void)s;(void)last;return missing_node?NONE:0;}
 /* No path_state_build_path stub: map-location validation must not enter
@@ -51,6 +51,19 @@ int main(void) {
     bots_globals.roam_points[3]=(real_point3d){5,0,8}; /* wrong floor */
     assert(bots_objective_cover(&center,0,&point)&&point.x==5);
     assert(bots_objective_cover(&center,4,&point)&&point.x==-5);
+    {
+        real_point3d a_site={0,0,0},b_site={0,12,0},enemy={40,0,0},from={0,0,0},previous;
+        bots_globals.roam_points[0]=(real_point3d){5,0,0};
+        bots_globals.roam_points[1]=(real_point3d){8,8,0};
+        bots_globals.roam_points[2]=(real_point3d){1,0,0};
+        bots_globals.roam_points[3]=(real_point3d){38,0,0};
+        assert(bots_objective_patrol(&a_site,&b_site,&enemy,&from,NULL,0,&point)&&point.x==5);
+        previous=point;
+        assert(bots_objective_patrol(&a_site,&b_site,&enemy,&from,&previous,0,&point)&&point.x==8);
+        assert(bots_objective_patrol(&a_site,&b_site,&enemy,&from,NULL,1,&point)&&point.x==8);
+        missing_node=1;assert(!bots_objective_patrol(&a_site,&b_site,&enemy,&from,NULL,0,&point));missing_node=0;
+        bots_globals.roam_point_count=0;assert(!bots_objective_patrol(&a_site,&b_site,&enemy,&from,NULL,0,&point));
+    }
     free(bots_globals.search);
     puts("PASS production objective routes and cover selection");return 0;
 }

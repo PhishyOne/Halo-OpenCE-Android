@@ -72,6 +72,8 @@ def test_nine_bots_and_reachable_sites_start(stagekit, tmp_path, mode):
         assert 'player 9:' in session.log, session.tails()
         if mode == 'bomb':
             assert 'bomb: A/B sites validated for both defending teams' in session.log, session.tails()
+            patrols = re.findall(r'bomb: patrol slot (\d+) target', session.log)
+            assert len(set(patrols)) == 2, session.tails()
             assert 'game over' not in '\n'.join(session.logged()), session.tails()
             assert re.search(r'player 0: .* t0 m0', session.log)
             assert re.search(r'player 9: .* t1 m72', session.log)

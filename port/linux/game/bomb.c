@@ -92,6 +92,10 @@ static long action_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static unsigned long action_held[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static long ready_since=NONE,last_update=NONE;
 static real_point3d actor_origin;
+static real_point3d patrol_points[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static long patrol_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS],patrol_until[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static boolean patrol_valid[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static int patrol_rotation;
 boolean bomb_enabled(void){return game_modes_mode()==_game_mode_bomb;}
 boolean bomb_staging(void){
     return bomb_enabled()&&(state.phase==BOMB_WAITING||state.phase==BOMB_INTERMISSION);
@@ -311,23 +315,60 @@ boolean bomb_bot_committed(long index)
     point=site_point(state.planted_site);
     return nearest_bot(1-state.attack_team,&point)==index;
 }
+static boolean patrol_goal(long index,long rank,real_point3d *point)
+{
+    long slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(index),now=game_time_get();
+    struct player_datum *p=player_try_and_get(index);
+    struct unit_datum *u=participant(index);
+    real_point3d old;
+    boolean had;
+    long seed;
+    if(!u||!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS))return FALSE;
+    if(patrol_units[slot]!=p->unit_index || now>=patrol_until[slot] ||
+        (patrol_valid[slot]&&near(&u->object.position,&patrol_points[slot],1.5f))) {
+        had=patrol_valid[slot]&&patrol_units[slot]==p->unit_index;
+        old=patrol_points[slot];
+        seed=local_random_range(0,32767)+rank*17;
+        patrol_units[slot]=p->unit_index;
+        patrol_valid[slot]=bots_objective_patrol(&anchors[p->team_index],
+            &map_sites[p->team_index][1],&anchors[1-p->team_index],
+            &u->object.position,had?&old:NULL,seed,&patrol_points[slot]);
+        patrol_until[slot]=now+(patrol_valid[slot]?6+seed%5:3)*30;
+        if(patrol_valid[slot])platform_log("bomb: patrol slot %ld target %.2f %.2f %.2f",slot,
+            (double)patrol_points[slot].x,(double)patrol_points[slot].y,(double)patrol_points[slot].z);
+    }
+    if(!patrol_valid[slot])return FALSE;
+    *point=patrol_points[slot];return TRUE;
+}
 boolean bomb_bot_goal(long index,real_point3d *point)
 {
     struct player_datum *p=player_try_and_get(index);
     real_point3d center;
     struct unit_datum *owner;
-    long ordinal=0;
+    long ordinal=0,bot_ordinal=NONE,bots=0,patrols,rank;
+    boolean before=TRUE;
     struct data_iterator it;
     struct player_datum *other;
     if(!bomb_enabled()||!p||!participant(index)||!map_check()||
        (state.phase!=BOMB_ACTIVE&&state.phase!=BOMB_PLANTED))return FALSE;
     data_iterator_new(&it,player_data);
     while((other=(struct player_datum*)data_iterator_next(&it))!=NULL) {
-        if(it.datum_index==index)break;
-        if(other->team_index==p->team_index && participant(it.datum_index))ordinal++;
+        if(other->team_index!=p->team_index || !participant(it.datum_index))continue;
+        if(it.datum_index==index) {
+            if(bots_machine_is_bot(p->network_player_data.machine_index))bot_ordinal=bots;
+            before=FALSE;
+        } else if(before)ordinal++;
+        if(bots_machine_is_bot(other->network_player_data.machine_index))bots++;
     }
     if(state.phase==BOMB_PLANTED)center=site_point(state.planted_site);
-    else if(p->team_index!=state.attack_team)center=site_point((int)(ordinal%2));
+    else if(p->team_index!=state.attack_team) {
+        patrols=bomb_patrol_count((int)bots);
+        rank=bot_ordinal==NONE||bots<=0?NONE:(bot_ordinal+patrol_rotation)%bots;
+        if(rank>=0 && rank<patrols &&
+            patrol_goal(index,rank,point))return TRUE;
+        /* Excluding the patrol ranks leaves an alternating guard at A/B. */
+        center=site_point((int)(rank>=patrols?(rank-patrols)%2:ordinal%2));
+    }
     else if(state.carrier_slot==-1) {
         center.x=state.position[0];center.y=state.position[1];center.z=state.position[2];
     } else if(state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))center=site_point(attack_site);
@@ -463,6 +504,9 @@ static void update(void)
             }
         }
         attack_site=local_random_range(0,2);
+        patrol_rotation=local_random_range(0,32767);
+        csmemset(patrol_units,0xff,sizeof(patrol_units));
+        csmemset(patrol_valid,0,sizeof(patrol_valid));
         state.phase=BOMB_ACTIVE;state.phase_tick=now;
         state.carrier_slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(candidate);state.carrier_identity=bomb_identity(candidate);
         u=participant(candidate);
@@ -539,6 +583,8 @@ static boolean init(void)
     csmemset(old_units,0xff,sizeof(old_units));csmemset(round_units,0xff,sizeof(round_units));
     csmemset(round_identity,0,sizeof(round_identity));csmemset(round_team,0xff,sizeof(round_team));
     csmemset(action_tick,0xff,sizeof(action_tick));csmemset(action_held,0,sizeof(action_held));
+    csmemset(patrol_units,0xff,sizeof(patrol_units));csmemset(patrol_valid,0,sizeof(patrol_valid));
+    patrol_rotation=0;
     v->universal_variant.lives=0;v->universal_variant.odd_man_out=FALSE;
     v->game_engine_variant.slayer.kill_in_order=FALSE;
     return base.initialize_for_new_map?base.initialize_for_new_map():TRUE;

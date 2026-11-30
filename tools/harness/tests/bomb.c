@@ -85,9 +85,10 @@ struct game_engine {
 };
 static struct game_variant variant;
 static struct game_engine slayer;
-static struct player_datum players[4];
-static struct unit_datum units[4];
-static long player_ids[4],unit_ids[4];
+enum { TEST_PLAYERS=12 };
+static struct player_datum players[TEST_PLAYERS];
+static struct unit_datum units[TEST_PLAYERS];
+static long player_ids[TEST_PLAYERS],unit_ids[TEST_PLAYERS];
 static struct scenario_netgame_flag flags[2];
 static struct scenario map;
 static struct player_starting_location spawns[4];
@@ -105,15 +106,15 @@ static boolean game_engine_in_play(void) { return !game_over; }
 static void game_engine_end_game(void) { game_over++; }
 static struct game_variant *game_engine_get_variant(void) { return &variant; }
 static struct player_datum *player_try_and_get(long index) {
-    int i; for(i=0;i<4;i++) if(index!=NONE&&player_ids[i]==index)return &players[i];return NULL;
+    int i; for(i=0;i<TEST_PLAYERS;i++) if(index!=NONE&&player_ids[i]==index)return &players[i];return NULL;
 }
 static struct unit_datum *unit_try_and_get(long index) {
-    int i;for(i=0;i<4;i++)if(index!=NONE&&unit_ids[i]==index)return &units[i];return NULL;
+    int i;for(i=0;i<TEST_PLAYERS;i++)if(index!=NONE&&unit_ids[i]==index)return &units[i];return NULL;
 }
 static void *player_data;
 static void data_iterator_new(struct data_iterator *it,void *data) {(void)data;it->pos=0;}
 static void *data_iterator_next(struct data_iterator *it) {
-    while(it->pos<4) {int i=it->pos++;if(player_ids[i]!=NONE){it->datum_index=player_ids[i];return &players[i];}}
+    while(it->pos<TEST_PLAYERS) {int i=it->pos++;if(player_ids[i]!=NONE){it->datum_index=player_ids[i];return &players[i];}}
     return NULL;
 }
 static struct scenario *global_scenario_get(void) {return &map;}
@@ -155,8 +156,15 @@ static short local_random_range(short lo,short hi) {(void)hi;return lo;}
 static boolean bots_objective_route(real_point3d const *start,real_point3d const *goal,real_point3d *ground) {
     (void)start;*ground=*goal;return !routes_bad;
 }
+static real_point3d cover_center;
 static boolean bots_objective_cover(real_point3d const *center,long ordinal,real_point3d *point) {
-    *point=*center;point->y+=ordinal%2?-4:4;return TRUE;
+    cover_center=*center;*point=*center;point->y+=ordinal%2?-4:4;return TRUE;
+}
+static int patrol_calls,patrol_missing;
+static boolean bots_objective_patrol(real_point3d const *a,real_point3d const *b,
+    real_point3d const *enemy,real_point3d const *from,real_point3d const *previous,long seed,real_point3d *point) {
+    (void)b;(void)enemy;(void)from;(void)seed;patrol_calls++;
+    *point=*a;point->x=previous?previous->x+2:a->x+5;point->y=20;return !patrol_missing;
 }
 #define HALO_ANDROID 1
 static int audio[7];
@@ -172,7 +180,8 @@ static void setup(int number) {
     memset(&variant,0,sizeof(variant));memset(&slayer,0,sizeof(slayer));
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));memset(marker,0,sizeof(marker));
     memset(audio,0,sizeof(audio));
-    routes_bad=0;
+    memset(player_ids,0xff,sizeof(player_ids));memset(unit_ids,0xff,sizeof(unit_ids));
+    patrol_calls=patrol_missing=0;routes_bad=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_bomb;
     map.netgame_equipment.count=0;
     flags[1].position.x=20.0f;map.netgame_flags.count=2;map.netgame_flags.address=flags;
@@ -404,7 +413,68 @@ static void test_callouts(void) {
     CHECK(audio[6]==1&&audio[2]==0);goals();CHECK(audio[6]==1);
     setup(0);map_bad=1;update();goals();CHECK(audio[0]==0&&audio[1]==0&&audio[2]==0);
 }
+static void patrol_setup(int bots) {
+    int i;
+    setup(0);
+    for(i=1;i<TEST_PLAYERS;i++) {player_ids[i]=unit_ids[i]=NONE;}
+    for(i=1;i<=bots;i++) {
+        player_ids[i]=0x10000+i;unit_ids[i]=200+i;
+        players[i].team_index=1;players[i].network_player_data.machine_index=63+i;
+        players[i].network_player_data.player_list_index=i;
+        units[i].object.position=anchors[1];units[i].object.position.x=20;
+        arm(i);
+    }
+    begin();
+}
+static void test_patrols(void) {
+    int n,rotation,i,patrols,guards[2],calls,selected;
+    real_point3d point,old;
+    for(n=0;n<=127;n++) {
+        CHECK(bomb_patrol_count(n)==(n<3?0:n<6?1:2));
+        if(n>=2)CHECK(n-bomb_patrol_count(n)>=2);
+    }
+    for(n=1;n<=9;n++)for(rotation=0;rotation<n;rotation++) {
+        patrol_setup(n);patrol_rotation=rotation;
+        patrols=guards[0]=guards[1]=0;
+        for(i=1;i<=n;i++) {
+            CHECK(bomb_bot_goal(player_ids[i],&point));
+            if(point.y==20)patrols++;
+            else guards[cover_center.y==0?0:1]++;
+        }
+        CHECK(patrols==bomb_patrol_count(n));
+        if(n>=2)CHECK(guards[0]>0&&guards[1]>0);
+    }
+    patrol_setup(9);patrol_rotation=0;
+    selected=1;CHECK(bomb_bot_goal(player_ids[selected],&old));CHECK(old.y==20);
+    calls=patrol_calls;
+    for(i=0;i<40;i++) {tick++;CHECK(bomb_bot_goal(player_ids[selected],&point));CHECK(point.x==old.x&&point.y==old.y);}
+    CHECK(patrol_calls==calls); /* no per-frame target jitter or route search */
+    units[selected].object.position=old;
+    CHECK(bomb_bot_goal(player_ids[selected],&point));CHECK(patrol_calls==calls+1&&point.x!=old.x);
+    old=point;tick+=301;
+    CHECK(bomb_bot_goal(player_ids[selected],&point));CHECK(point.x!=old.x);
+    /* A missing route falls back to a site guard, with a bounded retry. */
+    patrol_missing=1;patrol_units[selected]=NONE;calls=patrol_calls;
+    CHECK(bomb_bot_goal(player_ids[selected],&point));CHECK(point.y!=20&&patrol_calls==calls+1);
+    for(i=0;i<20;i++){tick++;CHECK(bomb_bot_goal(player_ids[selected],&point));}
+    CHECK(patrol_calls==calls+1);
+    /* Planting recalls all patrols to the actual bomb site. */
+    patrol_missing=0;state.phase=BOMB_PLANTED;state.planted_site=1;
+    state.carrier_slot=-1;state.carrier_identity=0;calls=patrol_calls;
+    for(i=1;i<=9;i++){CHECK(bomb_bot_goal(player_ids[i],&point));CHECK(point.y!=20);}
+    CHECK(patrol_calls==calls);
+    /* Losing defenders reduces patrols, leaving guards at both sites. */
+    patrol_setup(6);units[1].object.damage_flags=FLAG(_object_dead_bit);
+    patrols=guards[0]=guards[1]=0;
+    for(i=2;i<=6;i++) {
+        CHECK(bomb_bot_goal(player_ids[i],&point));
+        if(point.y==20)patrols++;else guards[cover_center.y==0?0:1]++;
+    }
+    CHECK(patrols==1&&guards[0]>0&&guards[1]>0);
+    /* Attackers still carry to the objective, never take a patrol role. */
+    calls=patrol_calls;CHECK(bomb_bot_goal(player_ids[0],&point));CHECK(patrol_calls==calls);
+}
 int main(void) {
-    test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
+    test_patrols();test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;
 }

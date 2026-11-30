@@ -1,5 +1,10 @@
 #ifndef HALO_BOMB_POLICY_H
 #define HALO_BOMB_POLICY_H
+/* Reserve at least two bot guards, one at each site. */
+static int bomb_patrol_count(int defenders)
+{
+    return defenders<3?0:defenders<6?1:2;
+}
 #include "network_bomb.h"
 enum { BOMB_WAITING, BOMB_ACTIVE, BOMB_PLANTED, BOMB_INTERMISSION, BOMB_FINISHED };
 enum { BOMB_NONE, BOMB_EXPLODED, BOMB_DEFUSED, BOMB_ATTACKERS_DEAD,

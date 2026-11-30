@@ -57,6 +57,10 @@ void bots_update_actions(struct player_action *actions);
 boolean bots_objective_route(union real_point3d const *start, union real_point3d const *goal,
     union real_point3d *ground);
 boolean bots_objective_cover(union real_point3d const *center, long ordinal, union real_point3d *point);
+/* A fresh, reachable map-known approach point on the defending half. */
+boolean bots_objective_patrol(union real_point3d const *a, union real_point3d const *b,
+    union real_point3d const *enemy, union real_point3d const *from,
+    union real_point3d const *previous, long seed, union real_point3d *point);
 
 /* a map's start and end (players.c) */
 void bots_initialize_for_new_map(void);

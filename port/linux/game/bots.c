@@ -1449,6 +1449,38 @@ boolean bots_objective_cover(real_point3d const *center, long ordinal, real_poin
     return TRUE;
 }
 
+/* Patrol between existing walkable map locations, outside the close site
+ * guard ring. Never invent an offset through a wall or search with a unitless
+ * actor path builder. A bounded number of complete surface searches handles
+ * disconnected floors and dead ends. */
+boolean bots_objective_patrol(real_point3d const *a, real_point3d const *b,
+    real_point3d const *enemy, real_point3d const *from,
+    real_point3d const *previous, long seed, real_point3d *point)
+{
+    long i,attempts=0,count=bots_globals.roam_point_count;
+    real dx=enemy->x-a->x,dy=enemy->y-a->y;
+    real radius=(real)sqrt(dx*dx+dy*dy)*0.4f;
+    if(radius<8.0f)radius=8.0f;
+    if(radius>40.0f)radius=40.0f;
+    if(count<=0)return FALSE;
+    seed=seed<0?0:seed%count;
+    for(i=0;i<count && attempts<8;i++) {
+        real_point3d const *p=&bots_globals.roam_points[(seed+i)%count];
+        real ax=p->x-a->x,ay=p->y-a->y,bx=p->x-b->x,by=p->y-b->y;
+        real ex=p->x-enemy->x,ey=p->y-enemy->y,fx=p->x-from->x,fy=p->y-from->y;
+        real da=ax*ax+ay*ay,db=bx*bx+by*by;
+        if(da<16.0f || db<16.0f || (da>radius*radius && db>radius*radius) ||
+            da>=(ex*ex+ey*ey)*0.8f || fx*fx+fy*fy<4.0f)continue;
+        if(previous) {
+            real px=p->x-previous->x,py=p->y-previous->y;
+            if(px*px+py*py<4.0f && fabs(p->z-previous->z)<1.5f)continue;
+        }
+        attempts++;
+        if(bots_objective_route(from,p,point))return TRUE;
+    }
+    return FALSE;
+}
+
 void bots_initialize_for_new_map(void)
 {
 	long index;
