@@ -177,7 +177,11 @@ struct player_action { unsigned long control_flags; struct { real i,j; } throttl
 #define _unit_control_swap_weapons_bit 17
 #include "bomb_policy.h"
 static int routes_bad;
-static short local_random_range(short lo,short hi) {(void)hi;return lo;}
+static int next_random=NONE,random_calls;
+static short local_random_range(short lo,short hi) {
+    short choice=next_random==NONE?lo:(short)next_random;
+    random_calls++;next_random=NONE;assert(choice>=lo&&choice<hi);return choice;
+}
 static boolean bots_objective_route(real_point3d const *start,real_point3d const *goal,real_point3d *ground) {
     (void)start;*ground=*goal;return !routes_bad;
 }
@@ -207,6 +211,7 @@ static void setup(int number) {
     memset(audio,0,sizeof(audio));
     memset(player_ids,0xff,sizeof(player_ids));memset(unit_ids,0xff,sizeof(unit_ids));
     patrol_calls=patrol_missing=0;routes_bad=0;skull_index=NONE;skull_missing=skull_creation_failed=0;
+    next_random=NONE;random_calls=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_bomb;
     map.netgame_equipment.count=0;
     flags[1].position.x=20.0f;map.netgame_flags.count=2;map.netgame_flags.address=flags;
@@ -577,7 +582,65 @@ static void test_physical_bomb_and_carrier_death(void) {
     setup(0);skull_creation_failed=1;update();tick+=BOMB_STAGE_TICKS;update();
     CHECK(state.phase==BOMB_FINISHED && state.reason==BOMB_ABORTED && audio[0]==0);
 }
+static void test_opening_carrier_pool(void) {
+    int side,pick,i,calls;
+    byte packet[sizeof(state)];
+    for(side=0;side<2;side++)for(pick=0;pick<2;pick++) {
+        setup(side);players[side+2].network_player_data.machine_index=64;
+        /* The only selection occurs at the end of staging, not every tick. */
+        update();calls=random_calls;tick++;update();CHECK(random_calls==calls);
+        next_random=pick;tick+=BOMB_STAGE_TICKS;update();valid();
+        CHECK(state.phase==BOMB_ACTIVE && state.carrier_slot==side+2*pick);
+        CHECK(state.carrier_identity==bomb_identity(player_ids[side+2*pick]));
+        CHECK(bomb_unit==unit_ids[side+2*pick]);
+        CHECK(bomb_weapon_is_bomb(units[side+2*pick].unit.weapon_object_indices[2]));
+        if(pick) {
+            /* A bot starts with the bomb while the human stays alive,
+             * selects it at either site, and completes its own plant. */
+            real_point3d point;
+            attack_site=side;CHECK(bomb_bot_goal(player_ids[side+2],&point));
+            units[side+2].object.position=point;
+            next_tick(player_ids[side+2],0);CHECK(units[side+2].unit.current_weapon_index==2);
+            for(i=0;i<BOMB_PLANT_TICKS;i++)next_tick(player_ids[side+2],0);
+            CHECK(state.phase==BOMB_PLANTED && state.planted_site==side && audio[0]==1);
+            CHECK(living(&players[side])!=NULL);
+        }
+    }
+    /* Every slot in a mixed team is selectable: humans, remote players
+     * and bots. No machine/host/iteration-order preference. */
+    for(pick=0;pick<TEST_PLAYERS-1;pick++) {
+        setup(0);
+        for(i=0;i<TEST_PLAYERS;i++) {
+            player_ids[i]=0x10000+i;unit_ids[i]=200+i;
+            players[i].team_index=i==TEST_PLAYERS-1?1:0;
+            players[i].network_player_data.machine_index=i%2?64+i:i;
+            players[i].network_player_data.player_list_index=i;
+            memset(units[i].unit.weapon_object_indices,0xff,sizeof(units[i].unit.weapon_object_indices));
+            arm(i);
+        }
+        next_random=pick;begin();
+        CHECK(state.carrier_slot==pick && bomb_unit==unit_ids[pick]);
+        /* Clients take the chosen carrier from the host without any draw. */
+        CHECK(bomb_write_network_state(packet,sizeof(packet))==sizeof(packet));
+        calls=random_calls;client=1;CHECK(bomb_read_network_state(packet,sizeof(packet),TRUE));
+        tick++;update();CHECK(random_calls==calls && state.carrier_slot==pick);
+    }
+    /* A different human can also receive and plant the opening bomb
+     * while the first human remains alive. */
+    setup(0);next_random=1;begin();CHECK(state.carrier_slot==2);
+    CHECK(!bots_machine_is_bot(players[2].network_player_data.machine_index));
+    plant();CHECK(living(&players[0])!=NULL && state.phase==BOMB_PLANTED);
+    /* Quitters and invalid teams are not part of the draw. */
+    setup(0);players[0].quit_out_of_game=1;players[2].network_player_data.machine_index=64;
+    begin();CHECK(state.carrier_slot==2);
+    setup(0);players[0].team_index=2;begin();CHECK(state.carrier_slot==2);
+    /* Repeated game updates must not reroll an active carrier. */
+    setup(0);next_random=1;begin();calls=random_calls;
+    for(i=0;i<30;i++)next_tick(NONE,0);
+    CHECK(state.carrier_slot==2 && random_calls==calls);
+}
 int main(void) {
+    test_opening_carrier_pool();
     test_physical_bomb_and_carrier_death();
     test_patrols();test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;

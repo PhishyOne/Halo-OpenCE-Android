@@ -560,7 +560,8 @@ static void update_interaction(long now)
 }
 static void update(void)
 {
-    long now,candidate=NONE,bot=NONE,owner;
+    long now,candidate,owner,attackers[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+    short attacker_count=0;
     int count[2]={0,0},alive[2]={0,0},ready=1,reason;
     struct data_iterator it;
     struct player_datum *p;
@@ -583,19 +584,22 @@ static void update(void)
         count[p->team_index]++;u=living(p);
         if(participant(it.datum_index))alive[p->team_index]++;
         if(!u||!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS)||old_units[slot]==p->unit_index){ready=0;continue;}
-        if(p->team_index==state.attack_team) {
-            if(bots_machine_is_bot(p->network_player_data.machine_index)) {
-                if(bot==NONE)bot=it.datum_index;
-            } else if(candidate==NONE)candidate=it.datum_index;
-        }
+        if(state.phase==BOMB_WAITING && p->team_index==state.attack_team)
+            attackers[attacker_count++]=it.datum_index;
     }
     if(state.phase==BOMB_WAITING) {
         if(now-state.phase_tick>=BOMB_WAIT_TICKS){abort_match(now);return;}
         if(!ready||!count[0]||!count[1]){ready_since=NONE;return;}
         if(ready_since==NONE)ready_since=now;
         if(now-ready_since<BOMB_STAGE_TICKS)return;
-        if(candidate==NONE)candidate=bot;
-        if(candidate==NONE)return;
+        if(!attacker_count)return;
+        /* One host draw when staging completes: humans and bots share
+         * the same pool, with no preference for the host or first human. */
+        candidate=attackers[local_random_range(0,attacker_count)];
+        platform_log("bomb: opening carrier slot %ld (%s), chosen from %d attackers",
+            DATUM_INDEX_TO_ABSOLUTE_INDEX(candidate),
+            bots_machine_is_bot(player_try_and_get(candidate)->network_player_data.machine_index)?"bot":"player",
+            attacker_count);
         csmemset(round_identity,0,sizeof(round_identity));
         data_iterator_new(&it,player_data);
         while((p=(struct player_datum*)data_iterator_next(&it))!=NULL) {

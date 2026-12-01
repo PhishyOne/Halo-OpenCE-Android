@@ -9,7 +9,9 @@ certify compatibility.
 - One life per round. Dead players and mid-round joiners wait for the next
   round. First to four round wins, at most seven rounds; attacks alternate.
 - Three seconds of staging, two minutes to plant, forty-second fuse.
-- The first available human attacker carries the bomb; bots are the fallback.
+- The host randomly chooses one living attacker to carry the opening bomb.
+  Humans and bots have the same chance; neither the host nor the first human
+  gets priority. The draw happens once when staging ends.
   It is the existing skull in a third inventory slot, preserving both guns.
   Cycle weapons with Y to select it; it can be holstered normally.
 - With the skull selected, stand within two world units of A or B and hold
