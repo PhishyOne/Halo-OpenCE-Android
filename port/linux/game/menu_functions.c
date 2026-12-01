@@ -3551,7 +3551,7 @@ static void gametype_rules_text(long profile_index, wchar_t *text, short size)
 		usnprintf(text, size - 1, L"%s\r\nFree for all\r\nA kill with each weapon", kind);
 		break;
 	case _game_mode_bomb:
-        usnprintf(text, size - 1, L"BOMB RUN\r\nOne life / hold Action to plant or defuse\r\nFirst to 4 / alternating attacks");
+        usnprintf(text, size - 1, L"BOMB RUN\r\nOne life / select bomb with Y / hold X 5s at A or B\r\nFirst to 4 / alternating attacks");
         break;
 	case _game_mode_vip:
 		usnprintf(text, size - 1, L"VIP ESCORT\r\nUnarmed VIP / overshield\r\nFirst to %ld successful escorts", variant.universal_variant.score_to_win);

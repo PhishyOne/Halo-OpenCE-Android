@@ -1395,3 +1395,15 @@ selects a faster dive; the suit ends at touchdown. Only an authorized fall
 gets the larger prediction speed bound. Ordinary later falls remain stock.
 New geometry raises the collision ceiling and uses a 500 m crossing; older
 map imports clamp the flight below their existing ceiling.
+
+## Physical Bomb Run interaction (version 66)
+
+Bomb Run now assigns the Oddball skull to inventory entry 2, preserving both
+normal weapons. Its host-owned object and inventory use the existing object
+codec. The skull can be selected and holstered, rather than forcing the
+carrier to hold it. A living carrier must select it and hold stationary
+Action/X at A or B for 150 ticks (five seconds); changing selection, releasing,
+moving or losing the carrier resets progress. Dropped bombs assign one bot
+to recover while the rest take site cover. All phones need version 66 because
+the prediction, inventory selection and interaction semantics have changed.
+The Bomb snapshot layout is unchanged.

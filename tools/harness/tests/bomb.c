@@ -1,4 +1,4 @@
-/* Compile the exact VIP engine against a small fake native world.
+/* Compile the exact Bomb Run engine against a small fake native world.
  * This exercises its real round state, roster, equipment and packet logic,
  * not a second implementation of the mode. */
 #include <assert.h>
@@ -38,6 +38,7 @@ typedef union real_point3d { struct { real x,y,z; }; real n[3]; } real_point3d;
 #define _game_mode_bomb 5
 #define _netgame_flag_ctf_flag 0
 #define _object_mask_projectile 1
+#define _object_mask_weapon 2
 enum { _object_dead_bit, _object_shield_depleted_bit, _object_shield_charging_bit,
        _object_shield_over_charging_bit, _unit_control_use_equipment_bit, _game_variant_no_shields_bit,
        _unit_seat_driver_bit, _unit_seat_gunner_bit };
@@ -56,6 +57,7 @@ struct unit_datum {
         char grenade_counts[2];
         float primary_trigger;
         unsigned int control_flags;
+        short current_weapon_index,desired_weapon_index;
     } unit;
 };
 struct data_iterator { int pos; long datum_index; };
@@ -95,6 +97,22 @@ static struct player_starting_location spawns[4];
 static struct unit_definition vehicle_def;
 static int client, mode, map_bad, game_over, tick, game_number, kills, deletes, base_inits;
 static int marker[3];
+struct object_datum {long definition_index;};
+struct object_placement_data {real_point3d position;short owner_team_index;};
+static struct object_datum skull;
+static long skull_index;
+static int skull_missing,skull_creation_failed;
+static long get_ball_definition_index(void){return skull_missing?NONE:77;}
+static struct object_datum *object_try_and_get_and_verify_type(long i,long mask) {
+    (void)mask;return i!=NONE&&i==skull_index?&skull:NULL;
+}
+static void object_placement_data_new(struct object_placement_data *p,long d,long owner) {
+    (void)d;(void)owner;memset(p,0,sizeof(*p));
+}
+static long object_new(struct object_placement_data *p) {
+    (void)p;if(skull_creation_failed)return NONE;
+    skull.definition_index=77;skull_index=9000;return skull_index;
+}
 static int checks;
 #define CHECK(x) do { checks++; if(!(x)){fprintf(stderr,"line %d: %s\n",__LINE__,#x);exit(1);} } while(0)
 static short game_modes_mode(void) { return mode; }
@@ -141,15 +159,22 @@ static void unit_delete_current_equipment(long index) {unit_try_and_get(index)->
 static void unit_kill_no_statistics(long index) {kills++;unit_try_and_get(index)->object.damage_flags|=FLAG(_object_dead_bit);}
 static void object_iterator_new(struct object_iterator *it,unsigned int mask,byte fl) {(void)mask;(void)fl;it->pos=0;}
 static void *object_iterator_next(struct object_iterator *it) {if(it->pos>=2)return NULL;it->index=it->pos++;return it;}
-static void object_delete(long index) {(void)index;deletes++;}
+static void object_delete(long index) {if(index==skull_index){skull_index=NONE;return;}deletes++;}
+static void unit_network_add_weapon(long u,long w,short slot) {unit_try_and_get(u)->unit.weapon_object_indices[slot]=w;}
+static void unit_network_forget_weapon(long index,short slot) {
+    struct unit_datum *u=unit_try_and_get(index);u->unit.weapon_object_indices[slot]=NONE;
+    if(u->unit.current_weapon_index==slot)u->unit.current_weapon_index=0;
+    if(u->unit.desired_weapon_index==slot)u->unit.desired_weapon_index=0;
+}
 static void platform_log(const char *fmt,...) {(void)fmt;}
 static int usnprintf(wchar_t *buf,int n,const wchar_t *fmt,...) {(void)fmt;wcsncpy(buf,L"TEST",n);return 4;}
 static int usprintf(wchar_t *buf,const wchar_t *fmt,...) {va_list ap;int n;va_start(ap,fmt);n=vswprintf(buf,32,fmt,ap);va_end(ap);return n;}
 static boolean base_init(void) {base_inits++;return TRUE;}
 static boolean normal_pickup(long u,long w) {(void)u;(void)w;return TRUE;}
 
-struct player_action { unsigned long control_flags; struct { real i,j; } throttle; };
+struct player_action { unsigned long control_flags; struct { real i,j; } throttle; short desired_weapon_index;real primary_trigger; };
 #define _unit_control_action_bit 16
+#define _unit_control_swap_weapons_bit 17
 #include "bomb_policy.h"
 static int routes_bad;
 static short local_random_range(short lo,short hi) {(void)hi;return lo;}
@@ -181,7 +206,7 @@ static void setup(int number) {
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));memset(marker,0,sizeof(marker));
     memset(audio,0,sizeof(audio));
     memset(player_ids,0xff,sizeof(player_ids));memset(unit_ids,0xff,sizeof(unit_ids));
-    patrol_calls=patrol_missing=0;routes_bad=0;
+    patrol_calls=patrol_missing=0;routes_bad=0;skull_index=NONE;skull_missing=skull_creation_failed=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_bomb;
     map.netgame_equipment.count=0;
     flags[1].position.x=20.0f;map.netgame_flags.count=2;map.netgame_flags.address=flags;
@@ -190,6 +215,8 @@ static void setup(int number) {
         players[i].network_player_data.machine_index=i;players[i].network_player_data.player_list_index=i;
         swprintf(players[i].network_player_data.name,32,L"Spartan%d",i);
         units[i].object.position.x=(i%2)*20.0f;
+        memset(units[i].unit.weapon_object_indices,0xff,sizeof(units[i].unit.weapon_object_indices));
+        units[i].unit.weapon_object_indices[0]=1000+i;units[i].unit.weapon_object_indices[1]=2000+i;
         spawns[i].team_index=i%2;spawns[i].game_types[0]=game_engine_ctf;
         spawns[i].position.x=(i%2)*20.0f;spawns[i].position.y=8.0f;arm(i);
     }
@@ -207,13 +234,19 @@ static void begin(void) {
 static void next_tick(long index,int held) {
     struct player_action action;
     tick++;memset(&action,0,sizeof(action));if(held)action.control_flags=FLAG(_unit_control_action_bit);
-    if(index!=NONE)bomb_player_action(index,&action);
+    if(index!=NONE) {
+        struct unit_datum *u=unit_try_and_get(players[DATUM_INDEX_TO_ABSOLUTE_INDEX(index)].unit_index);
+        action.desired_weapon_index=u->unit.current_weapon_index;
+        bomb_player_action(index,&action);
+        u->unit.current_weapon_index=action.desired_weapon_index;
+    }
     update();valid();
 }
 static void plant(void) {
     long index=carrier();int i;
     CHECK(index!=NONE);
     units[DATUM_INDEX_TO_ABSOLUTE_INDEX(index)].object.position=anchors[1-state.attack_team];
+    units[DATUM_INDEX_TO_ABSOLUTE_INDEX(index)].unit.current_weapon_index=2;
     for(i=0;i<BOMB_PLANT_TICKS;i++)next_tick(index,1);
     CHECK(state.phase==BOMB_PLANTED&&state.carrier_slot==-1&&state.progress==0);
 }
@@ -250,7 +283,7 @@ static void test_rounds(void) {
 static void test_interactions(void) {
     int i,revision;
     struct player_action action={0};
-    setup(0);begin();units[0].object.position=anchors[1];
+    setup(0);begin();units[0].object.position=anchors[1];units[0].unit.current_weapon_index=2;
     for(i=0;i<30;i++)next_tick(player_ids[0],1);
     CHECK(state.progress==30);revision=state.revision;update();CHECK(state.progress==30&&state.revision==revision);
     next_tick(player_ids[0],0);CHECK(state.progress==0&&state.actor_slot==-1);
@@ -276,12 +309,13 @@ static void test_interactions(void) {
     /* A bot stops at the site and uses the same timed interaction. */
     setup(0);players[0].network_player_data.machine_index=64;players[2].network_player_data.machine_index=65;
     begin();CHECK(state.carrier_slot==0);units[0].object.position=anchors[1];
+    next_tick(player_ids[0],0);CHECK(units[0].unit.current_weapon_index==2&&state.progress==0);
     for(i=0;i<BOMB_PLANT_TICKS;i++)next_tick(player_ids[0],0);
     CHECK(state.phase==BOMB_PLANTED);
 }
 static void test_drop_roster_and_abort(void) {
     real_point3d point;
-    setup(0);begin();units[0].object.position.x=8;next_tick(NONE,0);
+    setup(0);players[2].network_player_data.machine_index=64;begin();units[0].object.position.x=8;next_tick(NONE,0);
     units[0].object.damage_flags=FLAG(_object_dead_bit);next_tick(NONE,0);
     CHECK(state.phase==BOMB_ACTIVE&&state.carrier_slot==-1&&state.position[0]==8);
     CHECK(bomb_bot_goal(player_ids[2],&point)&&point.x==8);
@@ -365,6 +399,7 @@ static void test_two_sites_and_bot_recovery(void) {
         attack_site=site;CHECK(bomb_bot_goal(player_ids[side+2],&point));
         CHECK(point.x==state.sites[site][0]&&point.y==state.sites[site][1]);
         units[side+2].object.position=point;
+        units[side+2].unit.current_weapon_index=2;
         for(i=0;i<BOMB_PLANT_TICKS;i++)next_tick(player_ids[side+2],0);
         CHECK(state.phase==BOMB_PLANTED&&state.planted_site==site);
         CHECK(state.position[0]==point.x&&state.position[1]==point.y);
@@ -474,7 +509,76 @@ static void test_patrols(void) {
     /* Attackers still carry to the objective, never take a patrol role. */
     calls=patrol_calls;CHECK(bomb_bot_goal(player_ids[0],&point));CHECK(patrol_calls==calls);
 }
+static void test_physical_bomb_and_carrier_death(void) {
+    struct player_action action={0};
+    real_point3d point;
+    int i;
+    setup(0);begin();
+    CHECK(BOMB_PLANT_TICKS==5*30);
+    CHECK(units[0].unit.weapon_object_indices[0]==1000 && units[0].unit.weapon_object_indices[1]==2000);
+    CHECK(bomb_weapon_is_bomb(units[0].unit.weapon_object_indices[2]));
+    CHECK(units[0].unit.current_weapon_index==0);
+    CHECK(allow_pick_up(unit_ids[0],bomb_object) && !allow_pick_up(unit_ids[1],bomb_object));
+    CHECK(allow_pick_up(unit_ids[1],units[1].unit.weapon_object_indices[0]));
+    /* X with a gun selected cannot plant. The skull must be in hand. */
+    units[0].object.position=anchors[1];
+    for(i=0;i<180;i++)next_tick(player_ids[0],1);
+    CHECK(state.phase==BOMB_ACTIVE && state.progress==0 && audio[0]==0);
+    units[0].unit.current_weapon_index=2;
+    for(i=0;i<149;i++)next_tick(player_ids[0],1);
+    CHECK(state.progress==149 && state.phase==BOMB_ACTIVE && audio[0]==0);
+    /* Death immediately before completion drops, without a planted callout.
+     * A teammate recovering at the same spot gets no inherited progress. */
+    units[0].object.damage_flags=FLAG(_object_dead_bit);
+    units[2].object.position=units[0].object.position;
+    next_tick(player_ids[0],1);
+    CHECK(state.phase==BOMB_ACTIVE && state.carrier_slot==2 && state.progress==0 && audio[0]==0);
+    CHECK(units[0].unit.weapon_object_indices[2]==NONE && bomb_unit==unit_ids[2]);
+    units[2].unit.current_weapon_index=2;
+    for(i=0;i<149;i++)next_tick(player_ids[2],1);
+    CHECK(state.phase==BOMB_ACTIVE && state.progress==149 && audio[0]==0);
+    next_tick(player_ids[2],1);CHECK(state.phase==BOMB_PLANTED && audio[0]==1 && bomb_unit==NONE);
+    CHECK(units[2].unit.weapon_object_indices[2]==NONE && bomb_weapon_is_bomb(bomb_object));
+    /* Selected skull actions cannot fire, melee, grenade or pick up guns. */
+    setup(0);begin();units[0].unit.current_weapon_index=2;
+    action.desired_weapon_index=2;action.control_flags=~0U;action.primary_trigger=1;
+    CHECK(!bomb_player_action(player_ids[0],&action));
+    CHECK(!(action.control_flags&(UNIT_CONTROL_GUNNER_MASK|FLAG(_unit_control_use_equipment_bit)|
+        FLAG(_unit_control_swap_weapons_bit)|FLAG(_unit_control_action_bit))) && action.primary_trigger==0);
+    /* Moving, deselecting, release, leaving the site all reset a real hold. */
+    units[0].object.position=anchors[1];
+    for(i=0;i<15;i++)next_tick(player_ids[0],1);
+    action.desired_weapon_index=2;action.control_flags=FLAG(_unit_control_action_bit);action.throttle.i=1;
+    tick++;bomb_player_action(player_ids[0],&action);update();CHECK(state.progress==0);
+    for(i=0;i<15;i++)next_tick(player_ids[0],1);
+    action.throttle.i=0;action.desired_weapon_index=0;action.control_flags=FLAG(_unit_control_action_bit);
+    tick++;bomb_player_action(player_ids[0],&action);update();CHECK(state.progress==0);
+    for(i=0;i<15;i++)next_tick(player_ids[0],1);
+    next_tick(player_ids[0],0);CHECK(state.progress==0);
+    for(i=0;i<15;i++)next_tick(player_ids[0],1);
+    units[0].object.position=anchors[0];next_tick(player_ids[0],1);CHECK(state.progress==0);
+    /* A dropped bomb assigns just one recovery bot; others advance to
+     * separate site cover rather than gathering around the body. */
+    patrol_setup(6);
+    for(i=2;i<=6;i+=2)players[i].team_index=round_team[i]=0;
+    units[0].object.position.x=9;next_tick(NONE,0);
+    units[0].object.damage_flags=FLAG(_object_dead_bit);next_tick(NONE,0);
+    CHECK(state.carrier_slot==-1 && state.phase==BOMB_ACTIVE && audio[0]==0);
+    CHECK(bomb_bot_committed(player_ids[2]));
+    CHECK(bomb_bot_goal(player_ids[2],&point) && point.x==9 && point.y==0);
+    for(i=4;i<=6;i+=2) {
+        CHECK(!bomb_bot_committed(player_ids[i]));
+        CHECK(bomb_bot_goal(player_ids[i],&point));
+        CHECK(point.x!=9 || point.y!=0);
+    }
+    /* Missing physical assets fail clearly, never leave an invisible bomb. */
+    setup(0);skull_missing=1;update();tick+=BOMB_STAGE_TICKS;update();
+    CHECK(state.phase==BOMB_FINISHED && state.reason==BOMB_ABORTED && audio[0]==0);
+    setup(0);skull_creation_failed=1;update();tick+=BOMB_STAGE_TICKS;update();
+    CHECK(state.phase==BOMB_FINISHED && state.reason==BOMB_ABORTED && audio[0]==0);
+}
 int main(void) {
+    test_physical_bomb_and_carrier_death();
     test_patrols();test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;
 }

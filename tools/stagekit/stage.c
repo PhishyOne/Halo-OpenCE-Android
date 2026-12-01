@@ -10,6 +10,7 @@ README.md). Each value says where it comes from (README.md, "Values").
 /* ---------- headers */
 
 #include "stagekit.h"
+#include "items/weapon_definitions.h"
 
 /* ---------- constants */
 
@@ -149,6 +150,8 @@ static void globals_build(
 	struct game_globals_interface_tag_references *interface;
 	struct game_globals_player_information *player;
 	struct game_globals_multiplayer_information *multiplayer;
+	struct weapon_definition *ball;
+	long ball_handle;
 	real *look;
 	void *data;
 
@@ -156,6 +159,16 @@ static void globals_build(
 	globals = data;
 	multiplayer = cache_block(&globals->multiplayer_information, 1, sizeof(*multiplayer));
 	cache_reference(&multiplayer->unit, biped_handle);
+	/* An authored, unarmed objective weapon for inventory tests. It uses
+	 * empty geometry, not a retail skull; the flags are the engine's own. */
+	ball_handle=cache_tag_new(FOURCC('w','e','a','p'),FOURCC('i','t','e','m'),FOURCC('o','b','j','e'),
+		"stagekit\\objective",sizeof(struct weapon_definition),&data);
+	ball=data;
+	ball->object.type=_object_type_weapon;
+	cache_reference(&ball->object.model,prop_empty_model());
+	strcpy(ball->weapon.label,"unarmed");
+	ball->weapon.flags=FLAG(_weapon_must_be_readied_bit)|FLAG(_weapon_doesnt_count_toward_maximum_bit);
+	cache_reference(&multiplayer->ball,ball_handle);
 	control = cache_block(&globals->player_control, 1, sizeof(*control));
 	look = cache_block(&control->look_function, 2, sizeof(real));
 	/* (StageKit's own: a stick turns the view as far as it is pushed, at most 100

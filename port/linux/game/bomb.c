@@ -10,6 +10,7 @@
 #include "networking/network_game_manager.h"
 #include "objects/objects.h"
 #include "objects/object_types.h"
+#include "objects/object_definitions.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "text/unicode.h"
@@ -24,6 +25,11 @@
 void platform_log(char const *format,...);
 static struct game_engine engine,base;
 static struct distributed_bomb_state state;
+/* The host owns one skull. Ordinary inventory/object replication carries it
+ * to clients, including its third slot; no second set of cosmetic objects. */
+static long bomb_object=NONE,bomb_unit=NONE;
+void unit_network_add_weapon(long unit_index,long weapon_index,short slot);
+void unit_network_forget_weapon(long unit_index,short slot);
 static real_point3d anchors[2],map_sites[2][2];
 static int attack_site;
 static int announced_start=-1,announced_plant=-1,announced_result=-1;
@@ -89,6 +95,7 @@ static void site_candidate(int side,real_point3d const *candidate,real *best)
 static int map_checked,map_valid;
 static long old_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static long action_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static long action_unit[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static unsigned long action_held[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static long ready_since=NONE,last_update=NONE;
 static real_point3d actor_origin;
@@ -97,6 +104,36 @@ static long patrol_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS],patrol_until[HALO_PO
 static boolean patrol_valid[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static int patrol_rotation;
 boolean bomb_enabled(void){return game_modes_mode()==_game_mode_bomb;}
+boolean bomb_weapon_is_bomb(long index)
+{
+    struct object_datum *object;
+    if(!bomb_enabled() || index==NONE)return FALSE;
+    object=object_try_and_get_and_verify_type(index,_object_mask_weapon);
+    return object && object->definition_index==get_ball_definition_index();
+}
+static void remove_bomb(void)
+{
+    struct unit_datum *u=unit_try_and_get(bomb_unit);
+    short slot;
+    if(u)for(slot=0;slot<MAXIMUM_WEAPONS_PER_UNIT;slot++)
+        if(u->unit.weapon_object_indices[slot]==bomb_object && bomb_object!=NONE)
+            unit_network_forget_weapon(bomb_unit,slot);
+    if(bomb_weapon_is_bomb(bomb_object))object_delete(bomb_object);
+    bomb_object=bomb_unit=NONE;
+}
+static boolean allow_pick_up(long unit_index,long weapon_index)
+{
+    struct unit_datum *u;
+    short slot;
+    if(!bomb_weapon_is_bomb(weapon_index))
+        return base.allow_pick_up?base.allow_pick_up(unit_index,weapon_index):TRUE;
+    /* Ownership is assigned by the host's living-attacker pickup rule.
+     * Ready checks may keep an already assigned skull in the inventory. */
+    u=unit_try_and_get(unit_index);
+    if(u)for(slot=0;slot<MAXIMUM_WEAPONS_PER_UNIT;slot++)
+        if(u->unit.weapon_object_indices[slot]==weapon_index)return TRUE;
+    return FALSE;
+}
 boolean bomb_staging(void){
     return bomb_enabled()&&(state.phase==BOMB_WAITING||state.phase==BOMB_INTERMISSION);
 }
@@ -217,6 +254,46 @@ static long carrier(void)
            participant(it.datum_index))return it.datum_index;
     return NONE;
 }
+static short bomb_slot(struct unit_datum *u)
+{
+    short slot;
+    if(u)for(slot=0;slot<MAXIMUM_WEAPONS_PER_UNIT;slot++)
+        if(bomb_weapon_is_bomb(u->unit.weapon_object_indices[slot]))return slot;
+    return NONE;
+}
+static boolean sync_bomb(void)
+{
+    long owner=state.phase==BOMB_ACTIVE?carrier():NONE;
+    struct player_datum *p=player_try_and_get(owner);
+    long desired=p?p->unit_index:NONE;
+    struct unit_datum *u=unit_try_and_get(desired);
+    struct object_placement_data placement;
+    if(network_game_distributed_client())return TRUE;
+    if(state.phase!=BOMB_ACTIVE && state.phase!=BOMB_PLANTED) {
+        remove_bomb();return TRUE;
+    }
+    if(bomb_weapon_is_bomb(bomb_object) && desired==bomb_unit &&
+        (!u || bomb_slot(u)!=NONE))return TRUE;
+    remove_bomb();
+    if(get_ball_definition_index()==NONE || (u && u->unit.weapon_object_indices[2]!=NONE)) {
+        platform_log("bomb: cannot provide physical skull (tag %ld, third slot occupied %d)",
+            get_ball_definition_index(),u && u->unit.weapon_object_indices[2]!=NONE);
+        return FALSE;
+    }
+    object_placement_data_new(&placement,get_ball_definition_index(),NONE);
+    placement.position.x=state.position[0];placement.position.y=state.position[1];
+    placement.position.z=state.position[2]+0.15f;
+    placement.owner_team_index=state.attack_team;
+    bomb_object=object_new(&placement);
+    if(bomb_object==NONE){platform_log("bomb: physical skull creation failed");return FALSE;}
+    if(u) {
+        /* Halo already has four inventory entries; reserve entry 2 for
+         * the bomb without replacing either of the two normal weapons. */
+        unit_network_add_weapon(desired,bomb_object,2);bomb_unit=desired;
+        platform_log("bomb: skull equipped to carrier unit %ld in third slot",desired);
+    }
+    return TRUE;
+}
 static int site_at(real_point3d const *position)
 {
     int i;
@@ -258,6 +335,7 @@ static int interaction(long index)
     if(!network_game_distributed_client()&&!participant(index))return 0;
     if(state.phase==BOMB_ACTIVE&&state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index)&&
        state.carrier_identity==bomb_identity(index)&&p->team_index==state.attack_team&&
+       bomb_slot(u)!=NONE && u->unit.current_weapon_index==bomb_slot(u)&&
        site_at(&u->object.position)>=0)return 1;
     if(state.phase!=BOMB_PLANTED || p->team_index!=1-state.attack_team)return 0;
     point=site_point(state.planted_site);
@@ -266,18 +344,34 @@ static int interaction(long index)
        nearest_bot(1-state.attack_team,&point)!=index)return 0;
     return 2;
 }
-boolean bomb_player_action(long index,struct player_action const *action)
+boolean bomb_player_action(long index,struct player_action *action)
 {
     long slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(index);
     struct player_datum *p;
+    struct unit_datum *u;
+    short slot_bomb;
     boolean held;
     if(!bomb_enabled()||!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS))return FALSE;
     p=player_try_and_get(index);
+    u=living(p);slot_bomb=bomb_slot(u);
+    if(p && u && slot_bomb!=NONE &&
+       bots_machine_is_bot(p->network_player_data.machine_index) && interaction(index)!=2 &&
+       state.phase==BOMB_ACTIVE && site_at(&u->object.position)>=0)
+        action->desired_weapon_index=slot_bomb;
     held=TEST_FLAG(action->control_flags,_unit_control_action_bit)!=0;
     if(p&&bots_machine_is_bot(p->network_player_data.machine_index))held=TRUE;
-    else if(!(action->throttle.i*action->throttle.i+action->throttle.j*action->throttle.j<0.01f))held=FALSE;
+    if(!(action->throttle.i*action->throttle.i+action->throttle.j*action->throttle.j<0.01f))held=FALSE;
+    if(state.phase==BOMB_ACTIVE && action->desired_weapon_index!=slot_bomb)held=FALSE;
     action_tick[slot]=game_time_get();
+    action_unit[slot]=p?p->unit_index:NONE;
     action_held[slot]=held&&interaction(index);
+    if(u && slot_bomb!=NONE && u->unit.current_weapon_index==slot_bomb) {
+        /* A selected bomb cannot fire, throw grenades or be swapped for
+         * a ground weapon by the same X hold that is meant to plant it. */
+        action->control_flags&=~(UNIT_CONTROL_GUNNER_MASK|FLAG(_unit_control_use_equipment_bit)|
+            FLAG(_unit_control_swap_weapons_bit)|FLAG(_unit_control_action_bit));
+        action->primary_trigger=0;
+    }
     return action_held[slot]!=0;
 }
 static void clear_actor(void)
@@ -370,7 +464,9 @@ boolean bomb_bot_goal(long index,real_point3d *point)
         center=site_point((int)(rank>=patrols?(rank-patrols)%2:ordinal%2));
     }
     else if(state.carrier_slot==-1) {
-        center.x=state.position[0];center.y=state.position[1];center.z=state.position[2];
+        if(bomb_bot_committed(index)) {
+            center.x=state.position[0];center.y=state.position[1];center.z=state.position[2];
+        } else center=site_point((int)(ordinal%2));
     } else if(state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))center=site_point(attack_site);
     else {
         owner=participant(carrier());
@@ -384,11 +480,13 @@ static void abort_match(long now)
 {
     state.phase=BOMB_FINISHED;state.phase_tick=now;state.reason=BOMB_ABORTED;
     state.carrier_slot=-1;state.carrier_identity=0;clear_actor();state.revision++;
+    remove_bomb();
     goals();game_engine_end_game();
 }
 static void finish_round(long now,int reason)
 {
     if(!bomb_end_round(&state,(int)now,reason))return;
+    remove_bomb();
     goals();
     platform_log("bomb: round %ld result %d score %ld-%ld",(long)state.round_index+1,
         reason,(long)state.score[0],(long)state.score[1]);
@@ -401,6 +499,7 @@ static void stage_reset(long now)
     struct object_iterator objects;
     csmemset(old_units,0xff,sizeof(old_units));
     csmemset(action_tick,0xff,sizeof(action_tick));
+    csmemset(action_unit,0xff,sizeof(action_unit));
     csmemset(action_held,0,sizeof(action_held));
     object_iterator_new(&objects,_object_mask_projectile,0);
     while(object_iterator_next(&objects))object_delete(objects.index);
@@ -429,6 +528,7 @@ static void update_interaction(long now)
     while((p=(struct player_datum*)data_iterator_next(&it))!=NULL) {
         slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index);
         if(!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS)||!participant(it.datum_index)||
+           action_unit[slot]!=p->unit_index||
            !action_held[slot]||now-action_tick[slot]<0||now-action_tick[slot]>1)continue;
         kind=interaction(it.datum_index);
         if(!kind)continue;
@@ -440,6 +540,7 @@ static void update_interaction(long now)
     slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(actor);u=participant(actor);
     if(state.actor_slot!=slot) {
         state.actor_slot=slot;state.progress=0;actor_origin=u->object.position;
+        platform_log("bomb: slot %ld began %s (five seconds)",slot,kind==1?"planting":"defusing");
     }
     if(!near(&u->object.position,&actor_origin,0.25f)){clear_actor();return;}
     state.progress++;
@@ -520,6 +621,14 @@ static void update(void)
         if(state.phase==BOMB_ACTIVE) {
             owner=carrier();
             if(owner==NONE){
+                if(state.carrier_slot!=-1) {
+                    u=unit_try_and_get(round_units[state.carrier_slot]);
+                    if(u) {
+                        state.position[0]=u->object.position.x;state.position[1]=u->object.position.y;
+                        state.position[2]=u->object.position.z;
+                    }
+                    clear_actor();csmemset(action_held,0,sizeof(action_held));
+                }
                 if(state.carrier_slot!=-1)platform_log("bomb: carrier lost, dropped at %.2f %.2f %.2f",
                     state.position[0],state.position[1],state.position[2]);
                 state.carrier_slot=-1;state.carrier_identity=0;
@@ -533,6 +642,7 @@ static void update(void)
                     if(p->team_index==state.attack_team&&u&&u->object.parent_object_index==NONE&&near(&u->object.position,&pos,1.5f)) {
                         state.carrier_slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index);
                         state.carrier_identity=bomb_identity(it.datum_index);owner=it.datum_index;
+                        clear_actor();csmemset(action_held,0,sizeof(action_held));
                         platform_log("bomb: recovered by slot %ld",(long)state.carrier_slot);break;
                     }
                 }
@@ -542,10 +652,12 @@ static void update(void)
                 state.position[0]=u->object.position.x;state.position[1]=u->object.position.y;state.position[2]=u->object.position.z;
             }
         }
+        if(!sync_bomb()){abort_match(now);return;}
         update_interaction(now);
     }
     /* The complete state can change every simulation tick (carrier position,
      * progress); every distinct snapshot receives a fresh revision. */
+    if(!sync_bomb()){abort_match(now);return;}
     state.revision++;goals();
 }
 static long score(long index,enum get_score_type type)
@@ -580,9 +692,11 @@ static boolean init(void)
     state.attack_team=state.game_number&1;state.carrier_slot=-1;state.actor_slot=-1;state.planted_site=-1;
     map_checked=map_valid=0;ready_since=last_update=NONE;
     announced_start=announced_plant=announced_result=-1;
+    bomb_object=bomb_unit=NONE;
     csmemset(old_units,0xff,sizeof(old_units));csmemset(round_units,0xff,sizeof(round_units));
     csmemset(round_identity,0,sizeof(round_identity));csmemset(round_team,0xff,sizeof(round_team));
     csmemset(action_tick,0xff,sizeof(action_tick));csmemset(action_held,0,sizeof(action_held));
+    csmemset(action_unit,0xff,sizeof(action_unit));
     csmemset(patrol_units,0xff,sizeof(patrol_units));csmemset(patrol_valid,0,sizeof(patrol_valid));
     patrol_rotation=0;
     v->universal_variant.lives=0;v->universal_variant.odd_man_out=FALSE;
@@ -595,6 +709,7 @@ struct game_engine *bomb_engine_get(struct game_engine const *slayer)
     engine.initialize_for_new_map=init;engine.update=update;
     /* Kills still reach career/medals, but round victory belongs to update. */
     engine.player_killed_player=NULL;
+    engine.allow_pick_up=allow_pick_up;
     engine.get_player_score=score;engine.format_player_score=score_text;
     engine.format_team_name=team_text;engine.format_score_name=score_name;
     engine.format_message=NULL;engine.did_player_win=winner;
@@ -608,10 +723,12 @@ void bomb_format_title(long index,wchar_t *title)
     int i;
     long ticks=MAX(0,(state.phase==BOMB_PLANTED?BOMB_FUSE_TICKS:BOMB_ROUND_TICKS)-(game_time_get()-state.phase_tick));
     wchar_t const *task=state.phase==BOMB_PLANTED?L"DEFEND BOMB":L"PLANT AT A OR B";
-    if(p&&p->team_index!=state.attack_team)task=state.phase==BOMB_PLANTED?L"HOLD ACTION TO DEFUSE":L"DEFEND A AND B";
-    else if(state.phase==BOMB_ACTIVE&&state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))task=L"CARRYING BOMB: HOLD ACTION";
+    if(p&&p->team_index!=state.attack_team)task=state.phase==BOMB_PLANTED?L"HOLD X 5s TO DEFUSE":L"DEFEND A AND B";
+    else if(state.phase==BOMB_ACTIVE&&state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))
+        task=bomb_slot(u)!=NONE && u->unit.current_weapon_index==bomb_slot(u)?
+            L"BOMB: HOLD X 5s AT A/B":L"CARRYING BOMB: Y TO SELECT";
     if(state.phase==BOMB_FINISHED)
-        usnprintf(title,80,state.reason==BOMB_ABORTED?L"Bomb Run unavailable: needs teams and two walkable sites":L"Bomb Run finished | Red %d - Blue %d",state.score[0],state.score[1]);
+        usnprintf(title,80,state.reason==BOMB_ABORTED?L"Bomb Run unavailable: check map assets and teams":L"Bomb Run finished | Red %d - Blue %d",state.score[0],state.score[1]);
     else if(state.phase==BOMB_WAITING)
         usnprintf(title,80,L"Bomb Run %d/%d | Preparing teams",state.round_index+1,BOMB_ROUNDS);
     else if(state.phase==BOMB_INTERMISSION)

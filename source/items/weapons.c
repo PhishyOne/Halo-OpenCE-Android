@@ -201,6 +201,7 @@ symbols in this file:
 /* ---------- headers */
 
 #include "cseries.h"
+#include "bomb.h" /* port: selectable Bomb Run inventory skull */
 #include "weapons.h"
 
 #include "equipment.h"
@@ -749,6 +750,10 @@ boolean weapon_must_be_readied(
 {
 	struct weapon_datum *weapon = weapon_get(weapon_index);
 	struct weapon_definition *weapon_definition = weapon_definition_get(weapon->definition_index);
+
+	/* port: Bomb Run's skull is a selectable third inventory weapon. */
+	if (bomb_weapon_is_bomb(weapon_index))
+		return FALSE;
 
 	return (weapon_definition->weapon.flags>>3)&1;
 }
