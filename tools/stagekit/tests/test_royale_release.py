@@ -56,3 +56,19 @@ def test_missing_stock_keeps_existing_map(tmp_path):
     with pytest.raises(ValueError, match='Missing stock HEK tags'):
         release.private_map(tmp_path / 'geometry.map', tmp_path, SKY, destination)
     assert destination.read_bytes() == b'previous playable map'
+
+
+def test_buried_prefab_keeps_its_bounding_centre_in_the_map(tmp_path):
+    stock,authored=tmp_path/'stock',tmp_path/'authored'
+    name=r'scenery\human_outpost\human_outpost'
+    source=release.tag_file(stock,name+'.scenery')
+    source.parent.mkdir(parents=True)
+    tag=release.scen_def.build()
+    tag.data.tagdata.obje_attrs.bounding_radius=40
+    tag.serialize(filepath=source,temp=False,backup=False)
+    before=source.read_bytes()
+    release.prepare_scenery_bounds(stock,authored,[{'tag':name}])
+    repaired=release.scen_def.build(filepath=release.tag_file(authored,name+'.scenery')).data.tagdata.obje_attrs
+    assert repaired.bounding_offset.z*3.048 == pytest.approx(4.8)
+    assert repaired.bounding_radius == 40
+    assert source.read_bytes() == before

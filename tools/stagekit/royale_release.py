@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 
 from reclaimer.hek.defs.sbsp import sbsp_def
 from reclaimer.hek.defs.scnr import scnr_def
+from reclaimer.hek.defs.scen import scen_def
 from reclaimer.hek.defs.sky_ import sky__def
 from reclaimer.meta.halo_map import get_map_header, get_tag_index
 from supyr_struct.buffer import get_rawdata
@@ -130,6 +131,20 @@ def add_scenery(scenario, placements):
     return required
 
 
+def prepare_scenery_bounds(stock, authored, placements):
+    # This prefab's modelling origin is below its entrance floor. Its v6
+    # foundation is buried, so a zero-offset bounding centre would also be
+    # underground and the engine would disconnect the object from the map.
+    # Keep the original radius and geometry; put its centre inside the model.
+    name = r'scenery\human_outpost\human_outpost'
+    if any(p['tag'] == name for p in placements):
+        tag = scen_def.build(filepath=tag_file(stock,name+'.scenery'))
+        tag.data.tagdata.obje_attrs.bounding_offset.z = 4.8/3.048
+        destination = tag_file(authored,name+'.scenery')
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        tag.serialize(filepath=destination,temp=False,backup=False)
+
+
 def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO, placements=()):
     indexed = cache_index(geometry, 'sp')
     fixed = {STAGE, BSP, EMPTY_MODEL}
@@ -178,6 +193,7 @@ def private_map(geometry, stock, sky, output, placements=()):
             raise ValueError('Use a lowercase map basename of at most 31 letters, digits or underscores')
         scenario_path = 'levels\\halo_royale\\' + output.stem
         expected = required | prepare_geometry(geometry, authored, sky, scenario_path, placements)
+        prepare_scenery_bounds(stock,authored,placements)
         # The stock afternoon sky reaches maximum fog after 274 m. The
         # island is 8 km across and Echo 419 flies at 500 m above the plain.
         sky_tag = sky__def.build(filepath=tag_file(stock, sky + '.sky'))

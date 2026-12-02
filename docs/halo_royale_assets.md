@@ -25,9 +25,13 @@ downloaded packs. Private reference repairs preserve provided geometry:
   not the absent root `covenantbase\\bitmaps` directory.
 
 The Human Outpost placement lowers its model origin by 1.3 m to put its
-original entrance floor at ground level. Native walking from west to east
-was blocked at the raised threshold before this adjustment and traverses
-the full base afterward, with no deaths. Native approaches also entered
+original entrance floor at ground level. Its bounding-centre offset is
+also raised to 4.8 m inside the model so the buried origin does not disconnect
+it from the map. The original conservative radius is retained. A first
+walking test with an underground centre was a false positive. With the
+centre corrected, native walking enters the actual west doorway and reaches
+an inner wall 36 m farther in; a separate adjacent-wall control stops the
+player near the outer wall. Both have zero deaths. Native approaches also entered
 the Pelican, Covenant and Blood Gulch base collision without deaths. These
 checks do not establish every stair, ladder, interior route or bot path.
 
