@@ -97,6 +97,7 @@ symbols in this file:
 #include "game/players.h"
 #include "interface/hud_definitions.h"
 #include "interface/hud_draw.h"
+#include "hud_mobile_scale.h" /* port: compact Android aiming reticles */
 #include "interface/interface.h"
 #include "interface/unit_hud_interface_definition.h"
 #include "items/weapon_definitions.h"
@@ -1713,8 +1714,9 @@ static void hud_draw_bitmap_with_meter(
 		theta,
 		color,
 		/* port: a reticle at the centre keeps to its aim (view_fov.c) */
-		is_crosshair_bitmap && absolute_placement->corner == _hud_anchor_center ?
-			render_fov_reticle_scale(render.local_player_index) : 1.0f);
+		hud_mobile_reticle_scale(is_crosshair_bitmap, absolute_placement->corner == _hud_anchor_center,
+			is_crosshair_bitmap && absolute_placement->corner == _hud_anchor_center ?
+				render_fov_reticle_scale(render.local_player_index) : 1.0f));
 
 	match_assert_stack_frame("c:\\halo\\SOURCE\\interface\\hud_draw.c", 814);
 

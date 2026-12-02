@@ -234,15 +234,15 @@ final class RoyaleMinimap {
     }
 
     private void vital(Canvas canvas, String label, float y, float value, int color) {
-        float left = statusLeft + 29, width = 99;
-        text(canvas, label, statusLeft + 7, y + 9, 10, NEXT);
+        float left = statusLeft + 24, width = 66;
+        text(canvas, label, statusLeft + 6, y + 6, 9, NEXT);
         fill(0xff42515c);
-        canvas.drawRect(left, y, left + width, y + 9, paint);
+        canvas.drawRect(left, y, left + width, y + 6, paint);
         fill(color);
-        canvas.drawRect(left, y, left + width * Math.max(0, Math.min(1, value)), y + 9, paint);
+        canvas.drawRect(left, y, left + width * Math.max(0, Math.min(1, value)), y + 6, paint);
         if (value > 1) {
             fill(0xfff8c562);
-            canvas.drawRect(left, y, left + width * Math.min(1, value - 1), y + 4, paint);
+            canvas.drawRect(left, y, left + width * Math.min(1, value - 1), y + 3, paint);
         }
     }
 
@@ -297,14 +297,14 @@ final class RoyaleMinimap {
                 outside ? "IN STORM" : gap > 0 ? "Next zone" : "Inside next zone";
         if (!flight && gap > 0) guide += "  " + Math.round(gap*unit) + " m";
         paint.setTextSize(13);
-        float zoneLeft = statusLeft + 138;
+        float zoneLeft = statusLeft + 102;
         float statusRight = zoneLeft + Math.max(paint.measureText(title), paint.measureText(guide)) + 12;
         fill(0xdc17272e);
-        c.drawRoundRect(statusLeft, statusTop, statusRight, statusTop + 37, 4, 4, paint);
-        vital(c, "SH", statusTop + 7, data[22], CURRENT);
-        vital(c, "HP", statusTop + 22, data[23], data[23] < .25f ? 0xffff795b : 0xff91df96);
-        text(c,title,zoneLeft,statusTop+15,13,outside ? 0xffffa075 : NEXT);
-        text(c,guide,zoneLeft,statusTop+30,12,outside ? 0xffffa075 : 0xffbadce2);
+        c.drawRoundRect(statusLeft, statusTop, statusRight, statusTop + 31, 4, 4, paint);
+        vital(c, "SH", statusTop + 6, data[22], CURRENT);
+        vital(c, "HP", statusTop + 19, data[23], data[23] < .25f ? 0xffff795b : 0xff91df96);
+        text(c,title,zoneLeft,statusTop+13,11,outside ? 0xffffa075 : NEXT);
+        text(c,guide,zoneLeft,statusTop+26,10,outside ? 0xffffa075 : 0xffbadce2);
         if (pinned) {
             long metres = Math.round(Math.hypot(data[3]-pinX, data[4]-pinY) * unit);
             String distance = "◆  Pin  " + metres + " m";

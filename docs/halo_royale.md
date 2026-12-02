@@ -160,3 +160,13 @@ Original ferns/small shrubs bring native scenery placements to1213, below
 the2000 object limit with66 collision groups. Trees, roads, bases and vehicle
 locations retain the v7 layout; the v8 minimap reuses that exact road atlas.
 Phone grass rendering/performance remains a separate acceptance check.
+
+### Compact Android HUD (v106 follow-up)
+
+The user reported huge health/shield bars and reticle before installing v105.
+Royale overlay bars become two-thirds of their prior width/height (66x6
+logical pixels versus99x9), with a smaller status panel. Aiming reticles on
+Android become60% of their previous size, centred on the same aiming point
+and retaining FOV projection scaling. Scope images/warning icons retain
+their authored sizes. Network protocol68 and Frontier v8 remain compatible;
+this is a client display change. The branch produces APK version106.
