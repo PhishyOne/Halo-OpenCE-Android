@@ -24,5 +24,12 @@ downloaded packs. Private reference repairs preserve provided geometry:
 * Covenant Base's ladder bitmap resides in `scenery\\covenant_base\\bitmaps`,
   not the absent root `covenantbase\\bitmaps` directory.
 
+The Human Outpost placement lowers its model origin by 1.3 m to put its
+original entrance floor at ground level. Native walking from west to east
+was blocked at the raised threshold before this adjustment and traverses
+the full base afterward, with no deaths. Native approaches also entered
+the Pelican, Covenant and Blood Gulch base collision without deaths. These
+checks do not establish every stair, ladder, interior route or bot path.
+
 Do not import custom globals, weapons or effects over the stock gameplay
 set merely because a scenery pack or another cache includes them.

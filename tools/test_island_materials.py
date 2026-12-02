@@ -47,3 +47,11 @@ def test_visual_pass_preserves_map_capacity_and_routes():
     clusters,_,_,_=partition(scene.faces)
     assert len(clusters) == 64
     assert max(c[3] for c in clusters) <= 32768
+
+
+if __name__ == '__main__':
+    test_tile_noise_wraps()
+    test_architecture_has_full_mips_and_shared_shade_detail()
+    test_afternoon_shade_uses_existing_faces_only()
+    test_visual_pass_preserves_map_capacity_and_routes()
+    print('Island materials: 4 checks passed')

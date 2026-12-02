@@ -33,9 +33,11 @@ BOUNDS = {'outpost': (-31,-30,54,30), 'pelican_base': (-19,-26,19,10),
 
 
 def structures():
-    result = [('outpost',-22,59,0,0), ('pelican_base',62,48,0,0),
+    # The outpost's traversable floor is 1.3 m above its modelling origin.
+    # Lower its foundation so the original west/east entrances meet the plain.
+    result = [('outpost',-22,59,-1.3,0), ('pelican_base',62,48,0,0),
               ('pillbox',-70,-63,0,0), ('beam',72,-48,0,0),
-              ('outpost',476,58,0,0), ('outpost',800,58,0,0),
+              ('outpost',476,58,-1.3,0), ('outpost',800,58,-1.3,0),
               ('covenant_base',950,55,0,0), ('forerunner_base',1120,60,1.08,0)]
     for i,(x,y) in enumerate(CENTERS[2:]):
         kind = ('pelican_base','covenant_base','forerunner_base')[i % 3]
