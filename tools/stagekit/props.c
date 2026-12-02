@@ -172,11 +172,11 @@ static long solid_empty_model(void)
  void *data;long i;
  if(handle!=NONE)return handle;
  handle=cache_tag_new(FOURCC('m','o','d','2'),NONE,NONE,"orchard\\collision_roots",sizeof(*render),&data);
- render=data;nodes=cache_block(&render->nodes,48,sizeof(*nodes));
- for(i=0;i<48;i++) {
+ render=data;nodes=cache_block(&render->nodes,64,sizeof(*nodes));
+ for(i=0;i<64;i++) {
   if(i)sprintf(nodes[i].name,"part_%ld",i);else strcpy(nodes[i].name,"root");
   nodes[i].parent_node_index=i?0:NONE;nodes[i].first_child_node_index=i==0?1:NONE;
-  nodes[i].next_sibling_node_index=i&&i+1<48?(short)(i+1):NONE;
+  nodes[i].next_sibling_node_index=i&&i+1<64?(short)(i+1):NONE;
   nodes[i].default_rotation.w=1.f;nodes[i].runtime_default_inverse_matrix.scale=1.f;
   nodes[i].runtime_default_inverse_matrix.forward.i=1.f;nodes[i].runtime_default_inverse_matrix.left.j=1.f;
   nodes[i].runtime_default_inverse_matrix.up.k=1.f;

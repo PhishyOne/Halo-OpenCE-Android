@@ -416,6 +416,14 @@ def grass_texture():
         size //= 2
 
 
+def collision_groups(scene, capacity=48):
+    groups=defaultdict(list)
+    for box in scene.solids:
+        groups[(int((box[0]+4000)//1000),int((box[1]+4000)//1000))].append(box)
+    return [((cx*1000-3500,cy*1000-3500,250),boxes[i:i+capacity])
+            for (cx,cy),boxes in groups.items() for i in range(0,len(boxes),capacity)]
+
+
 def write_include(path, style='legacy'):
     if style == 'halo':
         from island_frontier import build as frontier_build
@@ -458,22 +466,18 @@ def write_include(path, style='legacy'):
         for start in range(0,len(groups),128): f.write(','.join(map(str,groups[start:start+128]))+',\n')
         f.write('};\nstatic const struct mesh_cluster mesh_clusters[] = {\n')
         for cluster in clusters: f.write('{'+','.join(map(str,cluster))+'},\n')
-        groups=defaultdict(list)
-        for box in s.solids:
-            groups[(int((box[0]+4000)//1000),int((box[1]+4000)//1000))].append(box)
-        chunks=[((cx,cy),boxes[i:i+48]) for (cx,cy),boxes in groups.items() for i in range(0,len(boxes),48)]
+        chunks=collision_groups(s,64 if style=='halo' else 48)
         if len(chunks)>100:raise ValueError('More than 100 stationary collision groups')
         f.write('};\nstatic const struct stage_solid_group solid_groups[] = {\n')
         offset=0
-        for (cx,cy),boxes in chunks:
-            origin=(cx*1000-3500,cy*1000-3500,250) # valid air, even when cell center lies inside a hill
+        for origin,boxes in chunks:
             f.write('{'+point(origin)+','+str(offset)+','+str(len(boxes))+'},\n');offset+=len(boxes)
         f.write('};\nstatic const float collision_boxes[][6] = {\n')
         for _,boxes in chunks:
             for box in boxes:f.write(point(box)+',\n')
         f.write('};\nstatic const struct vehicle_site vehicle_sites[] = {\n')
-        for kind,x,y,yaw in millworks.VEHICLES:
-            f.write('{"'+kind+'",'+point((x,y,.75))+','+str(math.radians(yaw))+'},\n')
+        for kind,x,y,yaw in getattr(s,'vehicles',millworks.VEHICLES):
+            f.write('{"'+kind+'",'+point((x,y,elevation(x,y)+.75))+','+str(math.radians(yaw))+'},\n')
         f.write('};\nstatic const struct map_point landing_sites[] = {\n')
         for name,x,y in LANDINGS: f.write('{"br_land_'+name+'",'+point((x,y,0))+'},\n')
         f.write('};\nstatic const struct map_point loot_sites[] = {\n')

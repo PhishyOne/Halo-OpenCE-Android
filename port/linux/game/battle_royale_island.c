@@ -34,6 +34,8 @@ static struct {
 	struct br_storm_view storm;
 	long damage_tag;
 	int elapsed, ticks;
+	int outside_seconds[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long exposed_unit[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	boolean active, landed, elimination, trace, highlands;
 } island;
 
@@ -65,7 +67,8 @@ void battle_royale_island_begin(const struct br_drop_route *route, const struct 
 		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v3") != NONE ||
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ||
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v5") != NONE ||
-        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE;
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE ||
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v7") != NONE;
 	island.route = *route;
 	island.island.x = (route->upper.x + route->lower.x) * .5f;
 	island.island.y = (route->upper.y + route->lower.y) * .5f;
@@ -144,9 +147,21 @@ static void storm_damage_players(void)
 		real_point3d pos;
 		struct damage_data damage;
 		long id = p->unit_index;
+		int seat=(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index);
+		int grace=island.storm.stage<=2?8:island.storm.stage<=4?3:0;
 		if (!unit || p->quit_out_of_game || TEST_FLAG(unit->object.damage_flags, _object_dead_bit)) continue;
+		if(seat<0 || seat>=HALO_PORT_MAXIMUM_NETWORK_PLAYERS)continue;
+		if(island.exposed_unit[seat]!=id) {
+			island.exposed_unit[seat]=id;
+			island.outside_seconds[seat]=0;
+		}
 		object_get_origin(id, &pos);
-		if (!battle_royale_outside(&island.storm.current, pos.x, pos.y)) continue;
+		if (!battle_royale_outside(&island.storm.current, pos.x, pos.y)) {
+			island.outside_seconds[seat]=0;
+			continue;
+		}
+		if(island.outside_seconds[seat]<100000)++island.outside_seconds[seat];
+		if(island.outside_seconds[seat]<=grace)continue;
 		damage_data_new(&damage, island.damage_tag);
 		damage.origin = damage.epicenter = pos;
 		damage.multiplier = island.storm.damage / base;
@@ -190,7 +205,8 @@ static void publish_map(void)
 	values[18] = island.route.start.x; values[19] = island.route.start.y;
 	values[20] = island.route.end.x; values[21] = island.route.end.y;
 	values[22] = u->object.shield_vitality; values[23] = u->object.body_vitality;
-	values[24] = island.highlands ? (tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE ? 6.f :
+	values[24] = island.highlands ? (tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v7") != NONE ? 7.f :
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE ? 6.f :
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v5") != NONE ? 5.f :
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ? 4.f : 1.f) : 0.f;
 	host_royale_map_publish(values);
@@ -270,29 +286,37 @@ boolean battle_royale_island_can_loot(const real_point3d *position)
 void battle_royale_island_draw_edge(const real_point3d *eye)
 {
 	const struct battle_royale_circle *c = &island.storm.current;
-	const real_rgb_color blue = {{.22f, .78f, 1.f}};
+	const real_rgb_color red = {{1.f, .02f, .015f}};
 	real dx, dy, distance, center, half_arc;
 	real_point3d low, high;
 	int i;
 	if (!island.active || !island.elimination || !island.landed || c->radius < .01f) return;
 	dx = eye->x - c->x; dy = eye->y - c->y;
 	distance = square_root(dx*dx + dy*dy);
-	if (fabs(distance - c->radius) > 65.f) return;
+	if (fabs(distance - c->radius) > 180.f) return;
 	center = (real)atan2(dy, dx);
 	half_arc = MIN(3.141593f, 130.f / c->radius);
 	rasterizer_debug_immediate_begin();
 	for (i = 0; i <= 20; ++i) {
 		real a = center + half_arc * (i / 10.f - 1.f);
 		real_point3d foot, top;
+		real_point3d start;
+		real_vector3d down;
+		struct collision_result ground;
 		foot.x = c->x + c->radius * (real)cos(a);
 		foot.y = c->y + c->radius * (real)sin(a);
-		foot.z = island.finish.z + .25f;
-		top = foot; top.z += 5.f;
+		foot.z = eye->z - 2.f;
+		start=foot;start.z=island.route.upper.z-.1f;
+		down=(real_vector3d){0,0,island.route.lower.z-start.z};
+		if(collision_test_vector(FLAG(_collision_test_structure_bit)|FLAG(_collision_test_front_facing_surfaces_bit),
+			&start,&down,NONE,&ground) && ground.type==_collision_result_structure)
+			foot.z=ground.point.z+.25f;
+		top = foot; top.z += 12.f;
 		if (i) {
-			rasterizer_debug_immediate_line(&low, &foot, &blue, NULL);
-			rasterizer_debug_immediate_line(&high, &top, &blue, NULL);
+			rasterizer_debug_immediate_line(&low, &foot, &red, NULL);
+			rasterizer_debug_immediate_line(&high, &top, &red, NULL);
 		}
-		if (!(i % 4)) rasterizer_debug_immediate_line(&foot, &top, &blue, NULL);
+		if (!(i % 2)) rasterizer_debug_immediate_line(&foot, &top, &red, NULL);
 		low = foot; high = top;
 	}
 	rasterizer_debug_immediate_end();

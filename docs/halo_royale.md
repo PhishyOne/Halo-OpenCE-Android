@@ -105,3 +105,34 @@ continues to orbit the ship; jumping restores the ordinary player camera.
 Guests initialize against the host route once it arrives. Framing tests
 cover sixteen flight directions, orbit input, map-edge clamping and exit.
 Rendering and frame rate on a physical phone still require acceptance.
+
+## Halo Frontier v7 / Android v104
+
+After the v6 phone playtest, the v7 survey adds 4,096 evenly stratified native
+trees across all 64 square-kilometre sectors plus 360 local grove trees.
+Twenty-two connected road links produce 390 terrain-clipped segments
+(45.7 km). Sixty-one surveyed roadside vehicle pads mix Warthogs and Ghosts;
+seeded random placement is fixed in this map revision, not rerolled per round.
+Supplies accompany the new pads. Ugly box outposts and pillboxes are removed;
+22 native structures include Icefields, Blood Gulch, Pelican and Covenant
+bases and beam structures. Original game assets remain private.
+
+Use `royale_release.py` with the Halo geometry/scenery manifest and
+`--forest-sprites PRIVATE_SPRITE_FOLDER --output east_millworks_v7.map`.
+`forest_tags.py` keeps original mesh/material data nearby and uses private
+renders of the same trees for far LODs. Trees share the authored collision
+groups and 64 identity roots, preserving existing engine limits. The v7
+minimap atlas is separate from the preserved v6 assets.
+
+The storm is bright red and samples local terrain for its boundary. First
+loot hold is 150 seconds; each closing duration is the greater of its phase
+minimum and the time required to keep the fastest edge below its foot-travel
+speed cap, including centre drift. Early phases allow eight seconds outside
+before one raw damage point per second. Later phases use three or zero
+seconds of grace and damage 2, 4, 7 and 12. Protocol 67 prevents mixed APKs
+from projecting different circles from the same host snapshot. Everyone in
+the LAN group needs v104.
+
+Native cache/engine checks and phone visual/performance acceptance are
+separate. More vehicles do not establish bots' off-road navigation, and
+original building collision does not establish every floor or entrance.

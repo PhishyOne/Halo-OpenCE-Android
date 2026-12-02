@@ -46,6 +46,8 @@ def bake(folder, style='legacy'):
         for x, y, w, d in sector.buildings + sector.defenses:
             draw.rectangle([point(x, y+d), point(x+w, y)], ROOF)
         if style == 'halo':
+            for _,x,y,_,_ in sector.forest:
+                px,py=point(x,y);r=max(1,round(5*scale));draw.ellipse((px-r,py-r,px+r,py+r),TREES)
             for item in sector.native_scenery:
                 if '\\trees\\' in item['tag']:
                     x,y,_=item['position_m'];px,py=point(x,y)
@@ -70,4 +72,4 @@ def bake(folder, style='legacy'):
 
 if __name__ == '__main__':
     bake(DEST)
-    bake(DEST/'frontier',style='halo')
+    bake(DEST/'frontier_v7',style='halo')

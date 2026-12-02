@@ -176,7 +176,7 @@ def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO, placements
     return (expected - {STAGE, EMPTY_MODEL}) | {scenario_path + '.scenario'} | imported
 
 
-def private_map(geometry, stock, sky, output, placements=()):
+def private_map(geometry, stock, sky, output, placements=(), forest_sprites=None):
     sky = sky.replace('/', '\\')
     required = stock_tags(sky) | {p['tag']+'.scenery' for p in placements}
     missing = sorted(name for name in required if not tag_file(stock, name).is_file())
@@ -194,6 +194,12 @@ def private_map(geometry, stock, sky, output, placements=()):
         scenario_path = 'levels\\halo_royale\\' + output.stem
         expected = required | prepare_geometry(geometry, authored, sky, scenario_path, placements)
         prepare_scenery_bounds(stock,authored,placements)
+        if forest_sprites is not None:
+            from forest_tags import prepare
+            prepare(stock,authored,forest_sprites)
+            # Forest models replace the invisible collision fixture model.
+            # Invader correctly omits its now-unreferenced shared root model.
+            expected.discard(r'orchard\collision_roots.gbxmodel')
         # The stock afternoon sky reaches maximum fog after 274 m. The
         # island is 8 km across and Echo 419 flies at 500 m above the plain.
         sky_tag = sky__def.build(filepath=tag_file(stock, sky + '.sky'))
@@ -220,9 +226,10 @@ if __name__ == '__main__':
     parser.add_argument('--sky', required=True, help='stock daylight sky tag path without extension')
     parser.add_argument('--output', type=Path, required=True, help='destination halo_royale.map')
     parser.add_argument('--scenery', type=Path, help='private native scenery placement JSON')
+    parser.add_argument('--forest-sprites',type=Path,help='private stock-tree renders for the forest distance meshes')
     args = parser.parse_args()
     try:
         placements=json.loads(args.scenery.read_text()) if args.scenery else ()
-        private_map(args.geometry, args.tags, args.sky, args.output, placements)
+        private_map(args.geometry, args.tags, args.sky, args.output, placements,args.forest_sprites)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'{parser.prog}: {error}\n')

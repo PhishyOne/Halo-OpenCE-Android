@@ -177,8 +177,8 @@ static void successive_circles(void)
     struct br_storm_view v, previous;
     int tick, holds = 1, closes = 0;
     br_storm_sample(&island, &finish, 0, &previous);
-    assert(previous.state == BR_HOLDING && previous.seconds_left == 90);
-    for (tick = 1; tick <= 24000; ++tick) {
+    assert(previous.state == BR_HOLDING && previous.seconds_left == 150);
+    for (tick = 1; tick <= 150000; ++tick) {
         double dx, dy, margin;
         br_storm_sample(&island, &finish, tick, &v);
         assert(v.current.radius <= previous.current.radius);
@@ -186,18 +186,21 @@ static void successive_circles(void)
         dy = v.next.y - v.current.y;
         margin = v.current.radius - v.next.radius + .001;
         assert(dx*dx + dy*dy <= margin*margin);
+        /* The fastest edge includes both contraction and centre drift.
+           A stock standing run is about 2.18 world units per second. */
+        dx=v.current.x-previous.current.x;dy=v.current.y-previous.current.y;
+        assert(previous.current.radius-v.current.radius+sqrt(dx*dx+dy*dy) < 1.9/30+.002);
         assert(v.seconds_left >= 0);
         if (previous.state != v.state) {
             holds += v.state == BR_HOLDING;
             closes += v.state == BR_CLOSING;
             assert(fabs(previous.current.radius - v.current.radius) < 1);
         }
-        if (tick == 2699) assert(v.state == BR_HOLDING && v.seconds_left == 1);
-        if (tick == 2700) assert(v.state == BR_CLOSING && v.seconds_left == 150);
-        if (tick == 7200) assert(v.stage == 2 && v.state == BR_HOLDING && v.seconds_left == 45);
+        if (tick == 4499) assert(v.state == BR_HOLDING && v.seconds_left == 1);
+        if (tick == 4500) assert(v.state == BR_CLOSING && v.seconds_left >= 90 && v.damage==1);
         previous = v;
     }
-    assert(holds == 5 && closes == 5);
+    assert(holds == 6 && closes == 6);
     assert(v.state == BR_FINAL && v.current.radius == 0);
     assert(v.current.x == finish.x && v.current.y == finish.y);
     assert(!battle_royale_outside(&v.current, finish.x, finish.y));

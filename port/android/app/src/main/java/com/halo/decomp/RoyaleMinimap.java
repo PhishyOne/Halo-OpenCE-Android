@@ -31,6 +31,7 @@ final class RoyaleMinimap {
     private final DashPathEffect dash = new DashPathEffect(new float[]{5, 4}, 0);
     private final AssetManager assets;
     private boolean loaded, highlands, frontier, expanded, pinned;
+    private int atlasRevision;
     private float pinX, pinY;
     private static final int PIN = 0xffff8bd0;
     private float unit = 3.048f, centerX, centerY, scale;
@@ -45,7 +46,7 @@ final class RoyaleMinimap {
     RoyaleMinimap(AssetManager assets) {
         this.assets = assets;
         stormHaze.setShader(new RadialGradient(0, 0, 1,
-                new int[]{0x104877ae, 0x244877ae, 0x704976b9},
+                new int[]{0x10ff2020, 0x24ff2020, 0x70ff2020},
                 new float[]{0f, .55f, 1f}, Shader.TileMode.CLAMP));
     }
 
@@ -85,10 +86,12 @@ final class RoyaleMinimap {
     }
 
     private void load() {
-        if (loaded && highlands == (data[24] > 0) && frontier == (data[24] >= 6)) return;
+        int revision = data[24] >= 7 ? 7 : data[24] >= 6 ? 6 : data[24] > 0 ? 1 : 0;
+        if (loaded && atlasRevision == revision) return;
+        atlasRevision = revision;
         highlands = data[24] > 0;
         frontier = data[24] >= 6;
-        String folder = frontier ? "royale/frontier/" : "royale/";
+        String folder = revision >= 7 ? "royale/frontier_v7/" : frontier ? "royale/frontier/" : "royale/";
         for (Bitmap tile : tiles) if (tile != null) tile.recycle();
         loaded = true;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
@@ -282,7 +285,7 @@ final class RoyaleMinimap {
         player(c);
         text(c,"N",map.left+4,map.top+12,11,NEXT);
         c.restore();
-        if (!expanded) text(c, data[24] >= 6 ? "Halo Frontier v6" : data[24] >= 5 ? "Highlands v5" : data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
+        if (!expanded) text(c, data[24] >= 7 ? "Halo Frontier v7" : data[24] >= 6 ? "Halo Frontier v6" : data[24] >= 5 ? "Highlands v5" : data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
                 map.left + 4, map.bottom + 12, 9, NEXT);
 
         int state = (int)data[0], seconds = (int)data[2];

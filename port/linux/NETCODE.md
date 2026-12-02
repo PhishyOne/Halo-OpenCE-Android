@@ -1407,3 +1407,12 @@ moving or losing the carrier resets progress. Dropped bombs assign one bot
 to recover while the rest take site cover. All phones need version 66 because
 the prediction, inventory selection and interaction semantics have changed.
 The Bomb snapshot layout is unchanged.
+## Foot-travel Royale storm (version 67)
+
+The shared route/finish/elapsed snapshot keeps its existing layout, but all
+peers now sample six slower phases with a maximum boundary speed including
+centre drift. Older clients would draw a different circle for the same
+elapsed counter, so every phone must use version 67. The host alone applies
+damage: early exposure has eight seconds of grace and starts at one raw
+point per second; later phases shorten grace and increase damage. Bright
+red terrain-following boundary lines and the minimap use the same sample.
