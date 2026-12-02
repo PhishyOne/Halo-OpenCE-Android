@@ -506,6 +506,7 @@ boolean battle_royale_insertion_camera(short local, struct observer_command *com
  real_point3d anchor;
  real_vector3d heading,side;
  real_euler_angles2d angle;
+ boolean heading_ready;
  if(local<0 || local>=MAXIMUM_LOCAL_PLAYERS) return FALSE;
  player=local_player_get_player_index(local);
  if(player==NONE || battle_royale_rider_state(player)!=ABOARD ||
@@ -515,21 +516,27 @@ boolean battle_royale_insertion_camera(short local, struct observer_command *com
  }
  parent=unit->object.parent_object_index==NONE?NULL:object_try_and_get(unit->object.parent_object_index);
  anchor=parent?parent->object.position:unit->object.position;
- if(!battle_royale_camera_heading(&heading)) heading=unit->object.forward;
- if(!active[local]) {yaw[local]=(real)atan2(heading.j,heading.i);pitch[local]=-.95f;active[local]=TRUE;}
+ heading_ready=battle_royale_camera_heading(&heading);
+ if(!heading_ready) heading=unit->object.forward;
+ if(!active[local]) {yaw[local]=(real)atan2(heading.j,heading.i);pitch[local]=-.15f;active[local]=heading_ready;}
  yaw[local]+=player_control_port_debug_facing[local].yaw;
- pitch[local]=PIN(pitch[local]+player_control_port_debug_facing[local].pitch,-1.40f,-.35f);
+ pitch[local]=PIN(pitch[local]+player_control_port_debug_facing[local].pitch,-1.10f,.50f);
  angle.yaw=yaw[local];angle.pitch=0;
  vector3d_from_euler_angles2d(&heading,&angle);
  side.i=-heading.j;side.j=heading.i;side.k=0;
  csmemset(command,0,sizeof(*command));
  command->focus_position=anchor;
- command->focus_position.x+=35.f*heading.i+18.f*side.i;
- command->focus_position.y+=35.f*heading.j+18.f*side.j;
- command->focus_position.z+=10.f;
+ /* Rear quarter view: the aircraft stays above the center of the image,
+    with the ground visible below it. Orbit input moves around the hull. */
+ command->focus_position.x-=24.f*heading.i-7.f*side.i;
+ command->focus_position.y-=24.f*heading.j-7.f*side.j;
+ command->focus_position.z+=12.f;
  bsp=global_structure_bsp_get();
  if(bsp) for(i=0;i<3;i++) command->focus_position.n[i]=PIN(command->focus_position.n[i],bsp->world_bounds.n[2*i]+2.f,bsp->world_bounds.n[2*i+1]-2.f);
- angle.pitch=pitch[local];
+ heading.i=anchor.x-command->focus_position.x;heading.j=anchor.y-command->focus_position.y;
+ angle.yaw=(real)atan2(heading.j,heading.i);
+ angle.pitch=PIN((real)atan2(anchor.z-command->focus_position.z,
+     square_root(heading.i*heading.i+heading.j*heading.j))+pitch[local],-1.45f,.60f);
  vector3d_from_euler_angles2d(&command->forward,&angle);
  observer_up_from_forward(&command->forward,&command->up);
  command->field_of_view=DEGREES_TO_RADIANS(85.f);

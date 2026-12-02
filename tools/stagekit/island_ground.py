@@ -71,12 +71,12 @@ def signed_index(index):
 
 
 class Ground:
-    def __init__(self):
+    def __init__(self, cuts=None):
         self.xs, self.ys = XS, YS
         self.cells = {}
         for i,(x0,x1) in enumerate(zip(self.xs, self.xs[1:])):
             for j,(y0,y1) in enumerate(zip(self.ys, self.ys[1:])):
-                self.cells[i,j] = next(((z,m) for (a,b,c,d),z,m in CUTS
+                self.cells[i,j] = next(((z,m) for (a,b,c,d),z,m in (CUTS if cuts is None else cuts)
                                         if a<=x0<x1<=c and b<=y0<y1<=d), (0,'meadow'))
 
     def faces(self, i, j):

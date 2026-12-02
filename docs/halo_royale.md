@@ -62,3 +62,46 @@ LAN hosts run the same insertion, loot and storm authority. Guests receive
 the host route and circle, predict their own suit steering, and use host
 aboard/falling flags. All peers require protocol 65. Handset performance
 and physical hotspot acceptance must still be verified on the group phones.
+
+## Halo Frontier v6
+
+The user rejected the rural v5 art direction. v6 replaces the cottages,
+crop fields and authored polygon trees with native Halo scenery. The map
+uses Human Outpost, Pelican Base, Covenant Base, Blood Gulch Base, beam
+structures and pillboxes, plus original campaign trees, rocks and shrubs.
+The imported tags retain their models, shaders, LODs and collision. No raw
+game assets are committed to this repository. See `halo_royale_assets.md`.
+
+`island_frontier.py` owns the placement survey. `orchard.write_include(path,
+style='halo')` emits its terrain/bridge fixture; the legacy style remains
+the default for existing farm collision regression tests. CI's v103 export
+explicitly selects Halo and writes the matching scenery JSON. Build the
+private playable map using `royale_release.py --geometry geometry.map
+--scenery scenery.json --tags PRIVATE_TAGS --sky 'sky\\clear afternoon\\clear afternoon'
+--output east_millworks_v6.map`. Do not pair the Halo scenery manifest with
+the old farm geometry. The Android minimap uses a separate generated v6
+atlas; older map revisions keep their original atlas.
+
+Supplies in this first asset integration are surveyed outdoors, clear of
+imported walls. Indoor and underground loot, bot routing between floors,
+entrance acceptance and phone rendering/performance remain separate gates.
+The existence of a collision tag does not establish any of those gates.
+
+## Highlands v5 (superseded visual experiment)
+
+The v5 map keeps the surveyed terrain, 43 building interiors, earthworks,
+240 loot markers, 1,480 tree positions and all 2,718 solid collision parts.
+The triangle count stays below v4's 119,958. Trees have taller,
+wider crowns and rounded broadleaf silhouettes; masonry, plaster, roofing and timber use 128-pixel materials
+with complete mip chains. Static afternoon shade separates opposite walls
+without adding runtime lights or triangles. Ground colors use the actual
+terrain slope and height, with green lowlands and drier high ground.
+
+Build the private cache as `east_millworks_v5.map`; v103 recognizes and labels
+this revision. It remains separate from v4 for comparison and rollback.
+The revised insertion camera orbits behind and above Echo 419, looking back
+toward the aircraft with downward bias so the island stays below it. Looking
+continues to orbit the ship; jumping restores the ordinary player camera.
+Guests initialize against the host route once it arrives. Framing tests
+cover sixteen flight directions, orbit input, map-edge clamping and exit.
+Rendering and frame rate on a physical phone still require acceptance.

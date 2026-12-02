@@ -63,7 +63,7 @@ static long paint_shader(struct paint const *paint)
 	handle = cache_tag_new(FOURCC('s','e','n','v'), FOURCC('s','h','d','r'), NONE, name, 0x344, &data);
 	shader = data;
 	shader->base.type = 3;
-    shader->base.physics.material_type = !strcmp(paint->name, "concrete") ? _material_stone : _material_dirt;
+    shader->base.physics.material_type = !strncmp(paint->name, "concrete",8) ? _material_stone : _material_dirt;
 	cache_reference((struct tag_reference *)((byte *)data + 0x88), texture);
     if(!strcmp(paint->name,"meadow")) {
         void *detail_data;
@@ -185,8 +185,8 @@ static void make_mesh(struct structure_bsp *bsp)
 		struct ce_vertex *v = cache_bsp_allocate(paints[material].vertex_count*sizeof(*v));
 		long shader = paint_shader(&paints[material]);
         cache_reference(&mat->shader, shader);
-        if (!strncmp(paints[material].name, "meadow",6) || !strcmp(paints[material].name, "concrete")) {
-            int stone = !strcmp(paints[material].name, "concrete");
+        if (!strncmp(paints[material].name, "meadow",6) || !strncmp(paints[material].name, "concrete",8)) {
+            int stone = !strncmp(paints[material].name, "concrete",8);
             cache_reference(&ground_materials[stone].shader, shader);
             ground_materials[stone].runtime_physics_material_type = stone ? _material_stone : _material_dirt;
         }

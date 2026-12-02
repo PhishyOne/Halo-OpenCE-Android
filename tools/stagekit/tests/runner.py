@@ -26,7 +26,7 @@ MAP_HEADER_SIGNATURE = 0x68656164
 XBOX_MAP_VERSION = 5
 
 
-def build(folder):
+def build(folder, island_style='legacy'):
     """build/linux's flags for the game's sources (the scenario module's): the generator, linked with the tag schemas
     (tag_schema_*.c, which set what it leaves unset to none); the game's own functions they name are never called.
     The port names its maths functions halo_ (port/include/halo_math.h) and the generator links none of them:
@@ -49,7 +49,7 @@ def build(folder):
     import sys
     sys.path.insert(0, str(STAGEKIT))
     from orchard import write_include
-    write_include(folder / "orchard_mesh.inc")
+    write_include(folder / "orchard_mesh.inc", style=island_style)
     flags.extend(["-I", str(folder)])
     sources = sorted(STAGEKIT.glob("*.c")) + sorted((STAGEKIT / "scenarios").glob("*.c")) + \
         sorted((ROOT / "port/linux/game").glob("tag_schema_*.c"))

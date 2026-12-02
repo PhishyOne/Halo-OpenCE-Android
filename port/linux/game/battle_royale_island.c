@@ -63,7 +63,9 @@ void battle_royale_island_begin(const struct br_drop_route *route, const struct 
 	island.highlands = tag_loaded('scnr', "levels\\halo_royale\\east_millworks") != NONE ||
 		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v2") != NONE ||
 		tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v3") != NONE ||
-        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE;
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ||
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v5") != NONE ||
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE;
 	island.route = *route;
 	island.island.x = (route->upper.x + route->lower.x) * .5f;
 	island.island.y = (route->upper.y + route->lower.y) * .5f;
@@ -188,7 +190,9 @@ static void publish_map(void)
 	values[18] = island.route.start.x; values[19] = island.route.start.y;
 	values[20] = island.route.end.x; values[21] = island.route.end.y;
 	values[22] = u->object.shield_vitality; values[23] = u->object.body_vitality;
-	values[24] = island.highlands ? (tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ? 4.f : 1.f) : 0.f;
+	values[24] = island.highlands ? (tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE ? 6.f :
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v5") != NONE ? 5.f :
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ? 4.f : 1.f) : 0.f;
 	host_royale_map_publish(values);
 }
 #endif

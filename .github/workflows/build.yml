@@ -105,11 +105,11 @@ jobs:
           retention-days: 3
 
       - name: Bomb Run native startup regression
-        if: github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102'
+        if: github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102'
         run: python -m pytest -q tools/stagekit/tests/test_bomb_startup.py --basetemp=dist/bomb-startup-test
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && (github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102') }}
+        if: ${{ always() && (github.ref_name == 'halo/bomb-startup-v98' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102') }}
         with:
           name: halo-bomb-startup-logs
           path: |
@@ -118,19 +118,23 @@ jobs:
           retention-days: 3
 
       - name: Export authored Royale geometry
-        if: (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')
+        if: (github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')
         run: |
           mkdir -p "$RUNNER_TEMP/royale-stagekit" dist/halo-royale-geometry
           PYTHONPATH=tools/stagekit/tests python - <<'PYGEN'
           import os
           from pathlib import Path
           import runner
-          tool=runner.build(Path(os.environ['RUNNER_TEMP'])/'royale-stagekit')
+          style='halo' if os.environ['GITHUB_REF_NAME']=='halo/royale-visuals-v103' else 'legacy'
+          tool=runner.build(Path(os.environ['RUNNER_TEMP'])/'royale-stagekit',island_style=style)
           runner.run_tool(tool,'royale_crossroads',Path('dist/halo-royale-geometry/geometry.map').resolve())
+          if style=='halo':
+              import json,island_frontier,orchard
+              Path('dist/halo-royale-geometry/scenery.json').write_text(json.dumps(island_frontier.placements(orchard.LANDINGS)))
           PYGEN
 
       - uses: actions/upload-artifact@v4
-        if: (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')
+        if: (github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')
         with:
           name: halo-royale-geometry
           path: dist/halo-royale-geometry
@@ -150,7 +154,7 @@ jobs:
 
       - name: Test
         run: |
-          python -m pytest -q tools/test_linux_port.py tools/test_android_asm_convert.py tools/test_android_mirror_uploads.py tools/test_android_static_geometry.py tools/test_android_ce_texture_cache.py tools/test_host_watch_hash.py tools/test_touch_menu.py tools/harness tools/test_profile.py tools/stagekit/tests tools/test_net_compare.py tools/test_server_sim.py tools/test_egg.py tools/test_deploy_gametypes.py --ignore=tools/stagekit/tests/test_royale_lan.py --ignore=tools/stagekit/tests/test_royale_spectate.py
+          python -m pytest -q tools/test_royale_camera.py tools/test_island_materials.py tools/test_island_frontier.py tools/test_linux_port.py tools/test_android_asm_convert.py tools/test_android_mirror_uploads.py tools/test_android_static_geometry.py tools/test_android_ce_texture_cache.py tools/test_host_watch_hash.py tools/test_touch_menu.py tools/harness tools/test_profile.py tools/stagekit/tests tools/test_net_compare.py tools/test_server_sim.py tools/test_egg.py tools/test_deploy_gametypes.py --ignore=tools/stagekit/tests/test_royale_lan.py --ignore=tools/stagekit/tests/test_royale_spectate.py
           # the dedicated server: --version, and --server without maps refused (exit code 2); its cases with
           # clients need the retail maps, and are skipped
           python -m pytest -q tools/test_dedicated_server.py
@@ -171,8 +175,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/bomb-carrier-v102' && '102' || github.ref_name == 'halo/bomb-interaction-v101' && '101' || github.ref_name == 'halo/stock-map-export-v100' && '100' || github.ref_name == 'halo/bomb-patrol-v99' && '99' || github.ref_name == 'halo/bomb-startup-v98' && '98' || github.ref_name == 'halo/recording-v97' && '97' || github.ref_name == 'halo/recording-v96' && '96' || github.ref_name == 'halo/royale-world-v95' && '95' || github.ref_name == 'halo/royale-island-v94' && '94' || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') && '93' || '' }}
-      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98')) && 'true' || 'false' }}
+      HALO_ANDROID_VERSION_CODE: ${{ inputs.android_only && inputs.android_version_code || github.ref_name == 'halo/royale-visuals-v103' && '103' || github.ref_name == 'halo/bomb-carrier-v102' && '102' || github.ref_name == 'halo/bomb-interaction-v101' && '101' || github.ref_name == 'halo/stock-map-export-v100' && '100' || github.ref_name == 'halo/bomb-patrol-v99' && '99' || github.ref_name == 'halo/bomb-startup-v98' && '98' || github.ref_name == 'halo/recording-v97' && '97' || github.ref_name == 'halo/recording-v96' && '96' || github.ref_name == 'halo/royale-world-v95' && '95' || github.ref_name == 'halo/royale-island-v94' && '94' || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') && '93' || '' }}
+      HALO_ANDROID_EXPERIMENT_PACKAGE: ${{ (inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98')) && 'true' || 'false' }}
     steps:
       - name: Install the toolchain
         run: |
@@ -206,7 +210,7 @@ jobs:
       # tarball supplies the exact byte-identical pinned musl 1.2.5 source.
       # Verify SHA-256 before extraction; do not change the pinned version.
       - name: Restore pinned musl source from verified mirror
-        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') }}
+        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') }}
         run: |
           if [ ! -f build/android/third_party/musl-1.2.5/include/stdio.h ]; then
             mkdir -p build/android/third_party
@@ -249,9 +253,11 @@ jobs:
       # Source-only objective policy and launcher checks run before
       # expensive native compilation when the isolated build is selected.
       - name: Test bot objectives and Android launcher
-        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') }}
+        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') }}
         run: |
           python3 tools/test_royale_drop.py -v
+          python3 tools/test_royale_camera.py -v
+          python3 -m pytest -q tools/test_island_materials.py tools/test_island_frontier.py
           python3 tools/test_bot_objective_policy.py -v
           python3 tools/test_all_multiplayer_modes.py -v
           python3 tools/test_bot_vehicle_flip.py
@@ -479,7 +485,7 @@ jobs:
         run: python3 tools/ci_build.py android release
 
       - name: Verify packaged native-menu fonts and game image
-        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') }}
+        if: ${{ inputs.android_only || (github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95' || github.ref_name == 'halo/recording-v96' || github.ref_name == 'halo/recording-v97' || github.ref_name == 'halo/stock-map-export-v100' || github.ref_name == 'halo/bomb-patrol-v99' || github.ref_name == 'halo/bomb-interaction-v101' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/bomb-carrier-v102' || github.ref_name == 'halo/bomb-startup-v98') }}
         run: |
           python3 tools/verify_android_ui_assets.py dist/halo-android-release/app-release.apk
           python3 tools/verify_android_icon_v40.py dist/halo-android-release/app-release.apk

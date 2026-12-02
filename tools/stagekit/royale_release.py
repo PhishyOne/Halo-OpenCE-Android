@@ -1,5 +1,7 @@
 """Build the playable Halo Royale cache from an authored StageKit map and private Halo HEK tags."""
 import argparse
+import json
+import math
 import os
 import re
 import subprocess
@@ -100,7 +102,35 @@ def configure_multiplayer(scenario, sky):
             start.type_0.set_to('all_games')
 
 
-def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO):
+def add_scenery(scenario, placements):
+    """Keep imported models, materials, LODs and collision as real Halo scenery."""
+    palette = {item.name.filepath: i for i,item in enumerate(scenario.sceneries_palette.STEPTREE)}
+    required = set()
+    for entry in placements:
+        path = entry['tag']
+        tag_file(Path('.'),path + '.scenery')  # reject traversal and absolute paths
+        position = entry['position_m']
+        yaw = entry.get('yaw_degrees',0)
+        if len(position) != 3 or not all(math.isfinite(v) for v in (*position,yaw)):
+            raise ValueError('Invalid scenery transform')
+        if any(abs(v)>4000 for v in position[:2]) or not -10<=position[2]<=850:
+            raise ValueError('Scenery outside the playable island')
+        if path not in palette:
+            if len(palette)>=100:
+                raise ValueError('Scenery palette exceeds CE capacity')
+            palette[path]=len(palette)
+            add(scenario.sceneries_palette).name.filepath=path
+        instance=add(scenario.sceneries)
+        instance.type=palette[path]
+        instance.position[:]=[v/3.048 for v in position]
+        instance.rotation.y=math.radians(yaw)
+        required.add(path+'.scenery')
+    if len(scenario.sceneries.STEPTREE)>2000:
+        raise ValueError('Scenery exceeds the island object budget')
+    return required
+
+
+def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO, placements=()):
     indexed = cache_index(geometry, 'sp')
     fixed = {STAGE, BSP, EMPTY_MODEL}
     expected = fixed | {name for name in indexed if name.startswith('orchard\\')}
@@ -116,6 +146,7 @@ def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO):
 
     tag = scnr_def.build(filepath=files[STAGE])
     configure_multiplayer(tag.data.tagdata, sky)
+    imported=add_scenery(tag.data.tagdata,placements)
     destination = tag_file(authored, scenario_path + '.scenario')
     destination.parent.mkdir(parents=True, exist_ok=True)
     tag.serialize(filepath=destination, temp=False, backup=False)
@@ -127,12 +158,12 @@ def prepare_geometry(geometry, authored, sky, scenario_path=SCENARIO):
     for cluster in clusters:
         cluster.sky = 0  # the StageKit fixture has no sky; the playable scenario has one
     bsp.serialize(filepath=files[BSP], temp=False, backup=False)
-    return (expected - {STAGE, EMPTY_MODEL}) | {scenario_path + '.scenario'}
+    return (expected - {STAGE, EMPTY_MODEL}) | {scenario_path + '.scenario'} | imported
 
 
-def private_map(geometry, stock, sky, output):
+def private_map(geometry, stock, sky, output, placements=()):
     sky = sky.replace('/', '\\')
-    required = stock_tags(sky)
+    required = stock_tags(sky) | {p['tag']+'.scenery' for p in placements}
     missing = sorted(name for name in required if not tag_file(stock, name).is_file())
     if missing:
         raise ValueError('Missing stock HEK tags: ' + ', '.join(missing))
@@ -146,7 +177,7 @@ def private_map(geometry, stock, sky, output):
         if not re.fullmatch(r'[a-z][a-z0-9_]{0,30}',output.stem):
             raise ValueError('Use a lowercase map basename of at most 31 letters, digits or underscores')
         scenario_path = 'levels\\halo_royale\\' + output.stem
-        expected = required | prepare_geometry(geometry, authored, sky, scenario_path)
+        expected = required | prepare_geometry(geometry, authored, sky, scenario_path, placements)
         # The stock afternoon sky reaches maximum fog after 274 m. The
         # island is 8 km across and Echo 419 flies at 500 m above the plain.
         sky_tag = sky__def.build(filepath=tag_file(stock, sky + '.sky'))
@@ -157,7 +188,7 @@ def private_map(geometry, stock, sky, output):
         sky_output = tag_file(authored, sky + '.sky')
         sky_output.parent.mkdir(parents=True, exist_ok=True)
         sky_tag.serialize(filepath=sky_output, temp=False, backup=False)
-        built = Path(folder) / 'halo_royale.map'
+        built = Path(folder) / output.name
         subprocess.run(['invader-build', '-g', 'gbx-custom', '-r', 'none', '-t', str(authored),
                         '-t', str(stock), '-o', str(built), scenario_path], check=True)
         absent = sorted(expected - cache_index(built, 'mp'))
@@ -172,8 +203,10 @@ if __name__ == '__main__':
     parser.add_argument('--tags', type=Path, required=True, help='private HEK tags, including the campaign Pelican')
     parser.add_argument('--sky', required=True, help='stock daylight sky tag path without extension')
     parser.add_argument('--output', type=Path, required=True, help='destination halo_royale.map')
+    parser.add_argument('--scenery', type=Path, help='private native scenery placement JSON')
     args = parser.parse_args()
     try:
-        private_map(args.geometry, args.tags, args.sky, args.output)
+        placements=json.loads(args.scenery.read_text()) if args.scenery else ()
+        private_map(args.geometry, args.tags, args.sky, args.output, placements)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'{parser.prog}: {error}\n')

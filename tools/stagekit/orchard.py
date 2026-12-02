@@ -21,6 +21,8 @@ COLORS = dict(meadow=0x748351, field=0xaf995f, furrow=0x978551, verge=0x948771,
               floorboard=0x96795f, plank=0xa4876d, concrete=0x8b8a83)
 
 COLORS.update(island_materials.COLORS)
+COLORS.update({name+'_shade':island_materials.shaded_rgb(COLORS[name])
+               for name in island_materials.SHADED})
 
 # Each clearing accommodates a four-by-four group of landing positions.
 LANDINGS = [
@@ -61,6 +63,13 @@ class Sector:
         self.ground = Ground()
 
     def face(self, mat, *points):
+        if mat in island_materials.SHADED:
+            a,b,c=points[:3]
+            u=[b[k]-a[k] for k in range(3)];v=[c[k]-a[k] for k in range(3)]
+            normal=[u[(k+1)%3]*v[(k+2)%3]-u[(k+2)%3]*v[(k+1)%3] for k in range(3)]
+            length=math.sqrt(sum(n*n for n in normal))
+            if length and sum(n*s for n,s in zip(normal,(.5,-.35,.79)))/length < .15:
+                mat += '_shade'
         for i in range(1, len(points)-1):
             self.faces[mat].append((points[0], points[i], points[i+1]))
 
@@ -170,28 +179,56 @@ class Sector:
             self.face('roof',top[i],top[j],(x,y,13.2))
 
     def tree(self,x,y,pine,rng):
-        h=rng.uniform(8,11) if pine else rng.uniform(5,7)
+        h=rng.uniform(12,19) if pine else rng.uniform(8,13)
         z = elevation(x,y)
         self.tree_centers.append((x,y,z,h))
         self.box('bark',x-.26,y-.26,z,.52,.52,h*.76,False)
         self.solids.append((x-.26,y-.26,z,.52,.52,6.0 if pine else 4.0))
         if pine:
             for k in range(3):
-                radius=(3.2-k*.65)*rng.uniform(.8,1.1);mid=z+h*(.28+k*.20)
+                radius=(4.2-k*.85)*rng.uniform(.8,1.1);mid=z+h*(.28+k*.20)
                 ring=[(x+radius*math.cos(i*math.tau/5),y+radius*math.sin(i*math.tau/5),mid+rng.uniform(-.3,.3)) for i in range(5)]
                 for i in range(5):
                     scene_mat='needle' if k==2 else 'pine'
                     self.face(scene_mat,ring[i],ring[(i+1)%5],(x+.12,y,z+h*(.66+k*.16)))
                     self.face('pine',ring[(i+1)%5],ring[i],(x,y,mid-.65))
         else:
-            # Overlapping irregular crowns break the cone silhouette into rounded foliage.
-            for k in range(3):
-                cx=x+(-1.4,1.35,0)[k];cy=y+(.3,.7,-1.0)[k];mid=z+h*(.58+.1*k)
-                radius=rng.uniform(2,3.2);depth=rng.uniform(1.6,2.6)
-                ring=[(cx+radius*math.cos(i*math.tau/5+.5*k),cy+radius*math.sin(i*math.tau/5+.5*k),mid+rng.uniform(-.4,.4)) for i in range(5)]
-                for i in range(5):
-                    self.face('crown' if k==2 else 'leaf',ring[i],ring[(i+1)%5],(cx+.3,cy,mid+depth))
-                    self.face('leaf_dark',ring[(i+1)%5],ring[i],(cx,cy,mid-depth*.7))
+            # Keep the original random draws so later trees and their collision
+            # positions stay identical. A rounded icosahedron and side lobe
+            # replace three pointed crowns using 28 rather than 30 triangles.
+            crowns=[(rng.uniform(2.8,4.0),rng.uniform(2.2,3.5),
+                     [rng.uniform(-.4,.4) for _ in range(5)]) for _ in range(3)]
+            radius=crowns[0][0]*1.2
+            cx,cy,mid=x-.35,y+.2,z+h*.70
+            depth=h*.29
+            upper=[(cx+radius*.894*math.cos(i*math.tau/5),
+                    cy+radius*.82*math.sin(i*math.tau/5),mid+depth*.447+crowns[0][2][i]*.2)
+                   for i in range(5)]
+            lower=[(cx+radius*.894*math.cos((i+.5)*math.tau/5),
+                    cy+radius*.82*math.sin((i+.5)*math.tau/5),mid-depth*.447+crowns[1][2][i]*.2)
+                   for i in range(5)]
+            def leaf_face(a,b,c,center):
+                u=[b[k]-a[k] for k in range(3)];v=[c[k]-a[k] for k in range(3)]
+                normal=[u[(k+1)%3]*v[(k+2)%3]-u[(k+2)%3]*v[(k+1)%3] for k in range(3)]
+                if sum(normal[k]*((a[k]+b[k]+c[k])/3-center[k]) for k in range(3))<0:
+                    b,c=c,b;normal=[-n for n in normal]
+                sun=sum(n*s for n,s in zip(normal,(.5,-.35,.79)))
+                mat='leaf_dark' if normal[2]<0 and sun<0 else 'crown' if sun>0 else 'leaf'
+                self.face(mat,a,b,c)
+            for i in range(5):
+                j=(i+1)%5
+                leaf_face(upper[i],upper[j],(cx+.15,cy,mid+depth),(cx,cy,mid))
+                leaf_face(lower[j],lower[i],(cx,cy,mid-depth),(cx,cy,mid))
+                leaf_face(upper[i],lower[i],upper[j],(cx,cy,mid))
+                leaf_face(lower[i],lower[j],upper[j],(cx,cy,mid))
+            cx,cy,mid=x+radius*.55,y-radius*.30,z+h*.64
+            r,d=crowns[1][0]*.72,h*.20
+            ring=[(cx+r*math.cos(i*math.tau/4),cy+r*math.sin(i*math.tau/4),mid)
+                  for i in range(4)]
+            for i in range(4):
+                j=(i+1)%4
+                leaf_face(ring[i],ring[j],(cx,cy,mid+d),(cx,cy,mid))
+                leaf_face(ring[j],ring[i],(cx,cy,mid-d),(cx,cy,mid))
 
 
 def countryside(scene):
@@ -379,8 +416,14 @@ def grass_texture():
         size //= 2
 
 
-def write_include(path):
-    s=build()
+def write_include(path, style='legacy'):
+    if style == 'halo':
+        from island_frontier import build as frontier_build
+        s=frontier_build()
+    elif style == 'legacy':
+        s=build()
+    else:
+        raise ValueError('Unknown island style: '+style)
     clusters, cells, cell_faces, groups = partition(s.faces)
     def point(p): return '{'+','.join(f'{v:.5f}' for v in p)+'}'
     with Path(path).open('w') as f:

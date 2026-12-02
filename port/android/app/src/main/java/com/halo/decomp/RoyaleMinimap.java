@@ -30,7 +30,7 @@ final class RoyaleMinimap {
     private final RectF panel = new RectF(), map = new RectF(), dest = new RectF();
     private final DashPathEffect dash = new DashPathEffect(new float[]{5, 4}, 0);
     private final AssetManager assets;
-    private boolean loaded, highlands, expanded, pinned;
+    private boolean loaded, highlands, frontier, expanded, pinned;
     private float pinX, pinY;
     private static final int PIN = 0xffff8bd0;
     private float unit = 3.048f, centerX, centerY, scale;
@@ -85,11 +85,14 @@ final class RoyaleMinimap {
     }
 
     private void load() {
-        if (loaded && highlands == (data[24] > 0)) return;
+        if (loaded && highlands == (data[24] > 0) && frontier == (data[24] >= 6)) return;
         highlands = data[24] > 0;
+        frontier = data[24] >= 6;
+        String folder = frontier ? "royale/frontier/" : "royale/";
+        for (Bitmap tile : tiles) if (tile != null) tile.recycle();
         loaded = true;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                assets.open("royale/atlas.json"), StandardCharsets.UTF_8))) {
+                assets.open(folder + "atlas.json"), StandardCharsets.UTF_8))) {
             JSONObject atlas = new JSONObject(reader.readLine());
             unit = (float)atlas.getDouble("metresPerUnit");
             JSONArray images = atlas.getJSONArray("tiles"), places = atlas.getJSONArray("landmarks");
@@ -98,7 +101,7 @@ final class RoyaleMinimap {
             for (int i = 0; i < tiles.length; i++) {
                 JSONArray tile = images.getJSONArray(i);
                 for (int j = 0; j < 4; j++) bounds[i][j] = (float)tile.getDouble(j+1) / unit;
-                try (InputStream stream = assets.open("royale/" + (highlands ? "highlands_" : "") + tile.getString(0) + ".png")) {
+                try (InputStream stream = assets.open(folder + (highlands ? "highlands_" : "") + tile.getString(0) + ".png")) {
                     BitmapFactory.Options options = new BitmapFactory.Options();
                     options.inPreferredConfig = Bitmap.Config.RGB_565;
                     tiles[i] = BitmapFactory.decodeStream(stream, null, options);
@@ -279,12 +282,12 @@ final class RoyaleMinimap {
         player(c);
         text(c,"N",map.left+4,map.top+12,11,NEXT);
         c.restore();
-        if (!expanded) text(c, data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
+        if (!expanded) text(c, data[24] >= 6 ? "Halo Frontier v6" : data[24] >= 5 ? "Highlands v5" : data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
                 map.left + 4, map.bottom + 12, 9, NEXT);
 
         int state = (int)data[0], seconds = (int)data[2];
         String clock = String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
-        String title = state == EXPLORE ? "East Millworks" : state == INSERTION ? "Echo 419" :
+        String title = state == EXPLORE ? (frontier ? "Halo Frontier" : "East Millworks") : state == INSERTION ? "Echo 419" :
                 state == FINAL ? "Final zone closed" : (state == CLOSE ? "Closing " : "Zone " + (int)data[1] + " in ") + clock;
         double gap = hasZone ? Math.hypot(data[3]-data[14],data[4]-data[15])-data[16] : 0;
         String guide = flight ? "Flight path" : !hasZone ? "Explore" :
