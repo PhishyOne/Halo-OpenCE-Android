@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class StormTest(unittest.TestCase):
-    def test_exposure_grace_and_damage(self):
+    def test_immediate_fractional_damage_and_reentry(self):
         source=(ROOT/'port/linux/game/battle_royale_island.c').read_text()
         damage=source[source.index('static void storm_damage_players(void)'):source.index('#ifdef HALO_ANDROID\nstatic void publish_map')]
         prefix=r'''
@@ -30,8 +30,8 @@ struct damage_definition {float damage_lower_bound,damage_upper_bound;};
 struct damage_effect_definition {struct damage_definition damage;};
 struct damage_data {float multiplier;real_point3d origin,epicenter;};
 struct circle {float x,y,radius;};
-static struct {long damage_tag;int outside_seconds[128];long exposed_unit[128];
- struct {int stage,damage;struct circle current;} storm;int trace,elapsed;} island;
+static struct {long damage_tag;
+ struct {int stage;float damage;struct circle current;} storm;int trace,elapsed;} island;
 static struct player_datum player;static struct unit_datum unit;
 static struct damage_effect_definition effect={{155,155}};
 static real_point3d position;static int hits;static float dealt;
@@ -50,19 +50,17 @@ static void platform_log(char const *fmt,...){(void)fmt;}
 '''
         tests=r'''
 int main(void){
- int i;island.damage_tag=1;island.storm.current.radius=10;island.storm.stage=1;
+ island.damage_tag=1;island.storm.current.radius=10;island.storm.stage=1;
  island.storm.damage=1;player.unit_index=77;position.x=20;
- for(i=0;i<8;i++){storm_damage_players();}assert(hits==0);
- storm_damage_players();assert(hits==1&&dealt>.999f&&dealt<1.001f);
- position.x=0;storm_damage_players();assert(island.outside_seconds[0]==0);
- position.x=20;for(i=0;i<8;i++)storm_damage_players();assert(hits==1);
- player.unit_index=78;storm_damage_players();assert(hits==1&&island.outside_seconds[0]==1);
- memset(island.outside_seconds,0,sizeof(island.outside_seconds));
- island.storm.stage=3;island.storm.damage=2;
- for(i=0;i<3;i++){storm_damage_players();}assert(hits==1);
- storm_damage_players();assert(hits==2&&dealt>2.999f&&dealt<3.001f);
- unit.object.damage_flags=1;storm_damage_players();assert(hits==2);
- unit.object.damage_flags=0;player.quit_out_of_game=1;storm_damage_players();assert(hits==2);
+ island.storm.damage=.25f;
+ storm_damage_players();assert(hits==1&&dealt>.249f&&dealt<.251f);
+ position.x=0;storm_damage_players();assert(hits==1);
+ position.x=20;storm_damage_players();assert(hits==2&&dealt>.499f&&dealt<.501f);
+ player.unit_index=78;storm_damage_players();assert(hits==3);
+ island.storm.stage=6;island.storm.damage=18;
+ storm_damage_players();assert(hits==4&&dealt>18.749f&&dealt<18.751f);
+ unit.object.damage_flags=1;storm_damage_players();assert(hits==4);
+ unit.object.damage_flags=0;player.quit_out_of_game=1;storm_damage_players();assert(hits==4);
  return 0;
 }
 '''

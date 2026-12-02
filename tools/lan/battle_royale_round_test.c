@@ -197,7 +197,7 @@ static void successive_circles(void)
             assert(fabs(previous.current.radius - v.current.radius) < 1);
         }
         if (tick == 4499) assert(v.state == BR_HOLDING && v.seconds_left == 1);
-        if (tick == 4500) assert(v.state == BR_CLOSING && v.seconds_left >= 90 && v.damage==1);
+        if (tick == 4500) assert(v.state == BR_CLOSING && v.seconds_left >= 90 && v.damage==.25f);
         previous = v;
     }
     assert(holds == 6 && closes == 6);

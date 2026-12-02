@@ -7,7 +7,8 @@ enum br_storm_state { BR_MAP_OFF, BR_EXPLORING, BR_INSERTION, BR_HOLDING, BR_CLO
 struct br_storm_view {
 	struct battle_royale_circle current, next;
 	enum br_storm_state state;
-	int stage, seconds_left, damage;
+	int stage, seconds_left;
+	float damage;
 };
 
 void br_storm_sample(const struct battle_royale_circle *island, const struct battle_royale_point *finish,

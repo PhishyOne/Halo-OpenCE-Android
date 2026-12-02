@@ -66,7 +66,8 @@ int battle_royale_place_loot(struct battle_royale_round *round,
 	const uint32_t *weapons, int weapon_count, int count, uint32_t seed);
 
 /* World-unit spawn markers from a scenario. br_in_NN_* belongs to building NN,
-   br_fixed_* is a landmark, and br_wild_* is a possible outdoor spawn. */
+   br_fixed_* is a landmark, br_gun_* guarantees a weapon, and br_wild_*
+   is a possible outdoor spawn. */
 struct battle_royale_loot_marker { char name[32]; struct battle_royale_point point; };
 int battle_royale_place_marked_loot(struct battle_royale_round *round,
 	const struct battle_royale_loot_marker *markers, int marker_count,

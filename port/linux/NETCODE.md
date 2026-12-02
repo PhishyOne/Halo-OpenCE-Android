@@ -1416,3 +1416,12 @@ elapsed counter, so every phone must use version 67. The host alone applies
 damage: early exposure has eight seconds of grace and starts at one raw
 point per second; later phases shorten grace and increase damage. Bright
 red terrain-following boundary lines and the minimap use the same sample.
+
+## Fractional Royale storm and guaranteed guns (version 68)
+
+All peers use the same six-stage storm sample: damage per second is now
+0.25, 0.5, 1.5, 4, 9 and 18, with no exposure grace period. The boundary
+speed limits remain unchanged. Only the host applies damage and creates
+loot. New br_gun_* map markers guarantee a weapon from the weapon palette;
+ammunition and health packs retain the general pool. Everyone needs this
+version for shared storm semantics. The existing route snapshot is unchanged.

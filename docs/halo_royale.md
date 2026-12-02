@@ -136,3 +136,27 @@ the LAN group needs v104.
 Native cache/engine checks and phone visual/performance acceptance are
 separate. More vehicles do not establish bots' off-road navigation, and
 original building collision does not establish every floor or entrance.
+
+## Frontier v8 / Android v105
+
+The user explicitly rejected the exposure grace period. Remove it at every
+phase and apply fractional damage from the next one-second pulse: 0.25,
+0.5, 1.5, 4, 9, then 18 raw points per second. Closing speed caps and the
+bright red terrain-following boundary remain. Shared semantics require
+protocol68 and v105 on every phone.
+
+The map has 97 dedicated br_gun_* locations: all 36 landing clearings and
+61 roadside vehicle pads. They select only actual weapon palette entries;
+generic supplies still use the mixed pool. The previous combined random
+pool could provide ammo/health without a nearby gun. Native logs now report
+both total pickups and actual weapons.
+
+Original Halo grass_field/grass_small detail collections supply approximately
+500,000 short-range tufts. Cells follow actual terrain, avoid building
+footprints, roads, water and weapon pickup clearances, and retain native
+fade distances. The packed data stays below five MiB; the largest conservative
+camera window stays below4096 sprites versus the engine's4096-per-frame cap.
+Original ferns/small shrubs bring native scenery placements to1213, below
+the2000 object limit with66 collision groups. Trees, roads, bases and vehicle
+locations retain the v7 layout; the v8 minimap reuses that exact road atlas.
+Phone grass rendering/performance remains a separate acceptance check.

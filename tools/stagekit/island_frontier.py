@@ -26,6 +26,8 @@ ASSETS = {
     'granite': r'scenery\rocks\boulder_granite_medium\boulder_granite_medium',
     'shrub': r'scenery\shrubs\shrub_large\shrub_large',
     'barricade': r'scenery\h_barricade_small\h_barricade_small',
+    'fern': r'scenery\plants\plant fern\plant fern',
+    'small_shrub': r'scenery\shrubs\shrub_small\shrubsmall',
 }
 CENTERS = [(0, 0), (650, 0), (-2600, -920), (-1400, -475),
            (1350, 460), (2850, 1000), (-750, 2450), (1800, -1950)]
@@ -118,6 +120,17 @@ def placements(landings):
             place(rng.choice(('rock','granite','shrub')),x,y,yaw=rng.randrange(360))
             placed+=1
             if placed==16:break
+    # Original small plants are separate short-range scenery. Grass uses the
+    # native detail-object renderer, outside the scenery object pool.
+    for cy in range(8):
+        for cx in range(8):
+            for i in range(6):
+                x=-3900+cx*1000+rng.uniform(0,800);y=-3900+cy*1000+rng.uniform(0,800)
+                if clear(x,y,2):place('fern',x,y,yaw=rng.randrange(360))
+    for cx,cy in CENTERS:
+        for i in range(64):
+            a=rng.random()*math.tau;r=rng.uniform(18,150);x=cx+math.cos(a)*r;y=cy+math.sin(a)*r
+            if clear(x,y,2):place('small_shrub' if i%4==0 else 'fern',x,y,yaw=rng.randrange(360))
     return result
 
 
@@ -177,5 +190,13 @@ def build():
     for i,(_,x,y,_) in enumerate(scene.vehicles):
         X,Y=x+5,y+5
         if not any((X-a)**2+(Y-b)**2<3**2 for _,a,b,_,_ in scene.forest):
-            scene.loot.append((f'br_fixed_road_{i:02d}',(X,Y,elevation(X,Y)+.08)))
+            scene.loot.append((f'br_gun_road_{i:02d}',(X,Y,elevation(X,Y)+.08)))
+    # Every landing gets an actual weapon nearby, rather than a chance at ammo.
+    for i,(_,cx,cy) in enumerate(LANDINGS):
+        for dx,dy in ((6,5),(-6,5),(6,-5),(-6,-5),(10,0),(0,10)):
+            x,y=cx+dx,cy+dy
+            if any(a-2<x<c+2 and b-2<y<d+2 for a,b,c,d in bounds):continue
+            if any((x-a)**2+(y-b)**2<3**2 for _,a,b,_,_ in scene.forest):continue
+            scene.loot.append((f'br_gun_land_{i:02d}',(x,y,elevation(x,y)+.08)));break
+        else:raise ValueError('No clear guaranteed landing weapon',i)
     return scene

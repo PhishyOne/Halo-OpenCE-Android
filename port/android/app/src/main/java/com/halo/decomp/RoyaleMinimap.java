@@ -86,7 +86,7 @@ final class RoyaleMinimap {
     }
 
     private void load() {
-        int revision = data[24] >= 7 ? 7 : data[24] >= 6 ? 6 : data[24] > 0 ? 1 : 0;
+        int revision = data[24] >= 8 ? 8 : data[24] >= 7 ? 7 : data[24] >= 6 ? 6 : data[24] > 0 ? 1 : 0;
         if (loaded && atlasRevision == revision) return;
         atlasRevision = revision;
         highlands = data[24] > 0;
@@ -285,7 +285,7 @@ final class RoyaleMinimap {
         player(c);
         text(c,"N",map.left+4,map.top+12,11,NEXT);
         c.restore();
-        if (!expanded) text(c, data[24] >= 7 ? "Halo Frontier v7" : data[24] >= 6 ? "Halo Frontier v6" : data[24] >= 5 ? "Highlands v5" : data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
+        if (!expanded) text(c, data[24] >= 8 ? "Halo Frontier v8" : data[24] >= 7 ? "Halo Frontier v7" : data[24] >= 6 ? "Halo Frontier v6" : data[24] >= 5 ? "Highlands v5" : data[24] >= 4 ? "Highlands v4" : highlands ? "Highlands (earlier)" : "Original Island",
                 map.left + 4, map.bottom + 12, 9, NEXT);
 
         int state = (int)data[0], seconds = (int)data[2];

@@ -34,8 +34,6 @@ static struct {
 	struct br_storm_view storm;
 	long damage_tag;
 	int elapsed, ticks;
-	int outside_seconds[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
-	long exposed_unit[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	boolean active, landed, elimination, trace, highlands;
 } island;
 
@@ -68,7 +66,8 @@ void battle_royale_island_begin(const struct br_drop_route *route, const struct 
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ||
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v5") != NONE ||
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE ||
-        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v7") != NONE;
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v7") != NONE ||
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v8") != NONE;
 	island.route = *route;
 	island.island.x = (route->upper.x + route->lower.x) * .5f;
 	island.island.y = (route->upper.y + route->lower.y) * .5f;
@@ -147,21 +146,9 @@ static void storm_damage_players(void)
 		real_point3d pos;
 		struct damage_data damage;
 		long id = p->unit_index;
-		int seat=(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index);
-		int grace=island.storm.stage<=2?8:island.storm.stage<=4?3:0;
 		if (!unit || p->quit_out_of_game || TEST_FLAG(unit->object.damage_flags, _object_dead_bit)) continue;
-		if(seat<0 || seat>=HALO_PORT_MAXIMUM_NETWORK_PLAYERS)continue;
-		if(island.exposed_unit[seat]!=id) {
-			island.exposed_unit[seat]=id;
-			island.outside_seconds[seat]=0;
-		}
 		object_get_origin(id, &pos);
-		if (!battle_royale_outside(&island.storm.current, pos.x, pos.y)) {
-			island.outside_seconds[seat]=0;
-			continue;
-		}
-		if(island.outside_seconds[seat]<100000)++island.outside_seconds[seat];
-		if(island.outside_seconds[seat]<=grace)continue;
+		if (!battle_royale_outside(&island.storm.current, pos.x, pos.y)) continue;
 		damage_data_new(&damage, island.damage_tag);
 		damage.origin = damage.epicenter = pos;
 		damage.multiplier = island.storm.damage / base;
@@ -205,7 +192,8 @@ static void publish_map(void)
 	values[18] = island.route.start.x; values[19] = island.route.start.y;
 	values[20] = island.route.end.x; values[21] = island.route.end.y;
 	values[22] = u->object.shield_vitality; values[23] = u->object.body_vitality;
-	values[24] = island.highlands ? (tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v7") != NONE ? 7.f :
+	values[24] = island.highlands ? (tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v8") != NONE ? 8.f :
+        tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v7") != NONE ? 7.f :
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v6") != NONE ? 6.f :
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v5") != NONE ? 5.f :
         tag_loaded('scnr', "levels\\halo_royale\\east_millworks_v4") != NONE ? 4.f : 1.f) : 0.f;

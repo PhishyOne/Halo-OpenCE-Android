@@ -1,13 +1,13 @@
 #include "battle_royale_storm.h"
 #include <math.h>
 
-struct storm_stage { float radius_fraction; int hold, close, damage; float edge_speed; };
+struct storm_stage { float radius_fraction; int hold, close; float damage, edge_speed; };
 /* Seconds of looting/relocation, seconds of movement, raw environmental damage per second.
    The final clearing is chosen from the loaded scenario. Interpolating all centres toward it
    keeps every target contained in the previous circle, including between simulation ticks. */
 static const struct storm_stage stages[] = {
-	{.80f, 150, 90, 1, 1.5f}, {.55f, 90, 90, 1, 1.6f}, {.28f, 75, 75, 2, 1.75f},
-	{.10f, 60, 60, 4, 1.85f}, {.025f, 45, 45, 7, 1.9f}, {0.f, 20, 30, 12, 1.9f}
+	{.80f, 150, 90, .25f, 1.5f}, {.55f, 90, 90, .5f, 1.6f}, {.28f, 75, 75, 1.5f, 1.75f},
+	{.10f, 60, 60, 4.f, 1.85f}, {.025f, 45, 45, 9.f, 1.9f}, {0.f, 20, 30, 18.f, 1.9f}
 };
 
 void br_storm_sample(const struct battle_royale_circle *island, const struct battle_royale_point *finish,

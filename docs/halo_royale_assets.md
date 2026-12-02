@@ -55,3 +55,8 @@ with their original collision and LODs. This batching avoids exceeding CE's
 100-entry scenery palette or 2,000-placement limits. Phone frame rate and
 visual transitions remain acceptance checks, not results established by a
 successful cache compile.
+
+Frontier v8 additionally uses Bungie/Gearbox's original grass_field and
+grass_small detail-object collections, plant fern, and shrub_small scenery
+from the same pinned restored stock repository. Grass is compiled as native
+BSP detail objects, not thousands of scenery/physics/network entities.

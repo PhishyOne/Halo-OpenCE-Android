@@ -123,7 +123,7 @@ int battle_royale_place_marked_loot(struct battle_royale_round *round,
 			struct battle_royale_point q = markers[j].point;
 			if (!strcmp(name,markers[j].name) || (p.x==q.x && p.y==q.y && p.z==q.z)) return 0;
 		}
-		if (!strncmp(name,"br_fixed_",9) && name[9]) category[i] = -1;
+		if ((!strncmp(name,"br_fixed_",9) && name[9]) || (!strncmp(name,"br_gun_",7) && name[7])) category[i] = -1;
 		else if (!strncmp(name,"br_wild_",8) && name[8]) category[i] = 0;
 		else if (!strncmp(name,"br_in_",6) && name[6]>='0' && name[6]<='9' &&
 			name[7]>='0' && name[7]<='9' && name[8]=='_' && name[9]) {

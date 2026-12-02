@@ -200,6 +200,8 @@ def private_map(geometry, stock, sky, output, placements=(), forest_sprites=None
             # Forest models replace the invisible collision fixture model.
             # Invader correctly omits its now-unreferenced shared root model.
             expected.discard(r'orchard\collision_roots.gbxmodel')
+            import island_groundcover
+            expected |= island_groundcover.prepare(authored,scenario_path)
         # The stock afternoon sky reaches maximum fog after 274 m. The
         # island is 8 km across and Echo 419 flies at 500 m above the plain.
         sky_tag = sky__def.build(filepath=tag_file(stock, sky + '.sky'))
