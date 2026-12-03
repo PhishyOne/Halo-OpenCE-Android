@@ -3416,6 +3416,7 @@ static void bots_bot_fight(struct bots_bot *bot, struct bots_tick *tick)
 	long reaction_ticks = (long)(skill->reaction_seconds * TICKS_PER_SECOND);
 	long now = tick->now;
 	real desired_yaw, desired_pitch, dx, dy, dz, horizontal, turn, yaw_off, pitch_off, cone;
+    real camo_yaw=0.0f,camo_pitch=0.0f;
 	real settle = (real)exp(-1.0f / (skill->aim_settle_seconds * TICKS_PER_SECOND) * 1.1f);
 
 	tick->fighting = TRUE;
@@ -3453,8 +3454,18 @@ static void bots_bot_fight(struct bots_bot *bot, struct bots_tick *tick)
 		bots_random_signed(bot) * skill->aim_error_degrees * 0.03f * BOTS_DEGREES;
 	/* (recruit's wander, the error kept at range) */
 	bots_level_aim_error(bot, tick);
-	desired_yaw = (real)atan2(dy, dx) + bot->aim_error_yaw;
-	desired_pitch = (real)atan2(dz, horizontal) + bot->aim_error_pitch;
+    /* Camouflage is a shimmer, not a perfect aim point. Keep a spatial
+     * error while tracking it; it disappears within two world units. */
+    {
+        struct unit_datum *target_unit=unit_get(target_player->unit_index);
+        real error=bots_combat_camo_error(tick->target_distance,target_unit->unit.active_camouflage)*BOTS_DEGREES;
+        if(target_object->object.parent_object_index==NONE && error>0.0f) {
+            camo_yaw=(bots_combat_hash01((unsigned long)bot->player_index^0xCA403UL,(unsigned long)now/12)*2.0f-1.0f)*error;
+            camo_pitch=(bots_combat_hash01((unsigned long)bot->player_index^0xCA713UL,(unsigned long)now/12)*2.0f-1.0f)*error*0.6f;
+        }
+    }
+	desired_yaw = (real)atan2(dy, dx) + bot->aim_error_yaw + camo_yaw;
+	desired_pitch = (real)atan2(dz, horizontal) + bot->aim_error_pitch + camo_pitch;
 	turn = skill->turn_degrees_per_tick * BOTS_DEGREES;
 	yaw_off = bots_angle_difference(desired_yaw, bot->yaw);
 	pitch_off = desired_pitch - bot->pitch;
@@ -3463,8 +3474,8 @@ static void bots_bot_fight(struct bots_bot *bot, struct bots_tick *tick)
 
 	/* fire: once it has reacted, while its aim is on the target (its size
 	at that distance) */
-	yaw_off = (real)fabs(bots_angle_difference((real)atan2(dy, dx), bot->yaw));
-	pitch_off = (real)fabs((real)atan2(dz, horizontal) - bot->pitch);
+	yaw_off = (real)fabs(bots_angle_difference((real)atan2(dy, dx)+camo_yaw, bot->yaw));
+	pitch_off = (real)fabs((real)atan2(dz, horizontal)+camo_pitch - bot->pitch);
 	cone = (real)atan(0.35f / MAX(tick->target_distance, 0.5f)) * skill->fire_cone + 0.01f;
 	if (!bots_level_may_fire(bot, tick))
 		cone = -1.0f;

@@ -92,7 +92,10 @@ final class LauncherLobbyUi implements AutoCloseable {
         if(prefs.contains("armor_color"))return Math.max(0,Math.min(LobbyModel.COLORS.length-1,prefs.getInt("armor_color",0)));
         return LobbyModel.legacyColor(prefs.getInt("color",0));
     }
-    private void saveAppearance(String name,int color){prefs.edit().putString("name",name).putInt("armor_color",color).apply();}
+    private void saveAppearance(String name,int color){
+        prefs.edit().putString("name",name).putInt("armor_color",color).apply();
+        activity.getSharedPreferences("career_profile_v1",Activity.MODE_PRIVATE).edit().putString("name",name).apply();
+    }
     private void persistAppearance(LobbyModel.Member m){saveAppearance(m.name,m.color);}
     private boolean allowed(){if(closed||busy)return false;if(!canOpen.getAsBoolean()){msg("Close the game or finish file operations before opening a lobby.");return false;}return true;}
     void setVisible(boolean value){
@@ -308,18 +311,34 @@ final class LauncherLobbyUi implements AutoCloseable {
             if(snapshot.entry()!=null){
                 MatchWorkshop.Entry e=snapshot.entry();
                 List<WorkshopMapCatalog.MapItem> maps=sessionMaps;
-                summary.addView(text(WorkshopMapCatalog.label(maps,e.map),13,HaloTheme.TEXT,true));
+                addGuestMap(summary,e,"");
                 label(summary,e.preset.name+" · "+e.bots.description());
                 label(summary,"Killstreak rewards "+(e.killstreak?"On":"Off"));
                 if(p.shuffle&&snapshot.nextIndex<0)label(summary,"The host draws the first match at Start.");
                 if(!e.preset.overrides.isEmpty())summary.addView(button("VIEW CUSTOM RULES",()->viewRules(e.preset)));
                 if(p.playlist)for(int i=0;i<p.entries.size();i++){
                     MatchWorkshop.Entry next=p.entries.get(i);
-                    label(summary,(i+1)+". "+WorkshopMapCatalog.label(maps,next.map)+" · "+next.preset.name+" · "+next.bots.description());
+                    addGuestMap(summary,next,(i+1)+". ");
                 }
             }else label(summary,"Host has not selected a match.");
         }
         refreshRoster(true);
+    }
+    private void addGuestMap(LinearLayout target,MatchWorkshop.Entry entry,String prefix){
+        LinearLayout card=row();
+        android.widget.ImageView picture=new android.widget.ImageView(activity);
+        picture.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        picture.setContentDescription(WorkshopMapCatalog.label(sessionMaps,entry.map)+" preview");
+        card.addView(picture,new LinearLayout.LayoutParams(dp(100),dp(62)));
+        WorkshopMapCatalog.MapItem map=null;
+        for(WorkshopMapCatalog.MapItem item:sessionMaps)if(item.id.equals(entry.map)){map=item;break;}
+        if(map==null&&!entry.map.startsWith("ce:"))map=new WorkshopMapCatalog.MapItem(entry.map,entry.map,
+            new File(new File(dataRoot,"maps"),entry.map+".map"),null);
+        if(map!=null)WorkshopPictures.show(picture,map);
+        LinearLayout caption=col();caption.setPadding(dp(6),0,0,0);
+        caption.addView(text(prefix+WorkshopMapCatalog.label(sessionMaps,entry.map),12,HaloTheme.TEXT,true));
+        label(caption,entry.preset.name+" · "+entry.bots.description());
+        card.addView(caption,new LinearLayout.LayoutParams(0,-2,1));target.addView(card);
     }
     private void refreshRoster(boolean editable){
         roster.removeAllViews();

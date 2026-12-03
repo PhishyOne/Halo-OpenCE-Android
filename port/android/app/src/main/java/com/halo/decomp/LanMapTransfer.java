@@ -51,11 +51,18 @@ final class LanMapTransfer {
         final long modified;
         Source(Offer offer, File file) { this.offer = offer; this.file = file; modified = file.lastModified(); }
     }
+    // Keep the original eleven wire IDs; append the remaining stock maps.
+    static final String[] ORIGINAL_MAPS=originalMaps();
+    private static String[] originalMaps(){
+        List<String> names=new ArrayList<>(Arrays.asList(SidewinderRepair.CAMPAIGN_MAP_FILES));
+        names.add(SidewinderRepair.SIDEWINDER_MAP);
+        for(LauncherMatch.MapChoice map:LauncherMatch.STOCK)
+            if(!names.contains(map.id+".map"))names.add(map.id+".map");
+        return names.toArray(new String[0]);
+    }
     static String name(int id) throws IOException {
-        if (id < 0 || id > SidewinderRepair.CAMPAIGN_MAP_FILES.length)
-            throw new IOException("Unknown original Xbox map");
-        return id == SidewinderRepair.CAMPAIGN_MAP_FILES.length ? SidewinderRepair.SIDEWINDER_MAP :
-            SidewinderRepair.CAMPAIGN_MAP_FILES[id];
+        if (id < 0 || id >= ORIGINAL_MAPS.length)throw new IOException("Unknown original Xbox map");
+        return ORIGINAL_MAPS[id];
     }
     static void canceled(Stop stop) throws IOException {
         if (stop.stopped() || Thread.currentThread().isInterrupted())
@@ -77,13 +84,17 @@ final class LanMapTransfer {
         return s.toString();
     }
     static List<Source> catalog(File root, Progress progress, Stop stop) throws IOException {
+        return catalog(root,null,progress,stop);
+    }
+    static List<Source> catalog(File root,Set<String> selected,Progress progress,Stop stop) throws IOException {
         File maps = new File(root, "maps");
         if (!maps.isDirectory() || Files.isSymbolicLink(maps.toPath())) throw new IOException("Maps folder unavailable");
         List<Source> sources = new ArrayList<>();
-        for (int id = 0; id <= SidewinderRepair.CAMPAIGN_MAP_FILES.length; id++) {
+        for (int id = 0; id < ORIGINAL_MAPS.length; id++) {
             canceled(stop);
             String name = name(id);
-            progress.show("Checking shareable map " + (id + 1) + "/11: " + SidewinderRepair.titleFor(name));
+            if(selected!=null&&!selected.contains(name))continue;
+            progress.show("Checking shareable map " + (id + 1) + "/"+ORIGINAL_MAPS.length+": " + SidewinderRepair.titleFor(name));
             File file = new File(maps, name);
             try {
                 long size = file.length(), modified = file.lastModified();
@@ -148,7 +159,7 @@ final class LanMapTransfer {
             out.writeInt(MAGIC); out.writeByte(LIST); out.flush();
             DataInputStream in = new DataInputStream(s.getInputStream()); response(in);
             int count = in.readUnsignedByte();
-            if (count > 11) throw new IOException("Too many host maps");
+            if (count > ORIGINAL_MAPS.length) throw new IOException("Too many host maps");
             Set<Integer> seen = new HashSet<>(); List<Offer> offers = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 int id = in.readUnsignedByte(); long size = in.readLong(); byte[] digest = new byte[32]; in.readFully(digest);

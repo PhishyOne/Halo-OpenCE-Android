@@ -486,3 +486,8 @@ float bots_combat_high_ground(short skill, float height_above)
 	}
 	return 0.0f;
 }
+
+float bots_combat_camo_error(float distance, float amount)
+{
+    return bots_combat_clamp((distance-2.0f)*0.6f,0.0f,8.0f)*bots_combat_clamp01(amount);
+}

@@ -26,7 +26,7 @@ static struct network_game_server server;
 static struct network_game_client client;
 static struct player_profile profile;
 static int missing, movie, quit,playing,joined,added,starts,held,countdown=-1,local_machine;
-static int postgame, resets, reset_ok=1;
+static int postgame, resets;
 static unsigned long now;
 static boolean launcher_match_preset_build(const char *mode,struct game_variant *v,struct game_variant_options *o){
     v->universal_variant.teams=!strcmp(mode,"ctf");v->engine=1;o->value=2;return TRUE;
@@ -41,7 +41,6 @@ static unsigned long system_milliseconds(void){return now;}
 static int game_engine_running(void){return playing;}
 static int game_engine_in_play(void){return !postgame;}
 static int game_engine_showing_postgame(void){return postgame==2;}
-static int network_game_server_reset_to_pregame(struct network_game_server *s){assert(s==&server);resets++;return reset_ok;}
 static int bink_playback_in_progress(void){return movie;}
 static void bink_playback_stop(void){movie=0;}
 static int ui_main_menu_music_active(void){return 1;}
@@ -120,7 +119,7 @@ int main(int argc,char **argv){
         assert(!server.active&&joined==1&&!starts);launcher_lan_update(1);launcher_lan_update(1);
         assert(joined==2&&added==1);
         if(playlist){
-            playing=1;postgame=2;launcher_lan_update(0);now+=19999;launcher_lan_update(0);
+            playing=1;postgame=2;launcher_lan_update(0);now+=7999;launcher_lan_update(0);
             assert(!resets&&!quit);now++;launcher_lan_update(0);assert(!resets&&quit==1);
         }
         return 0;
@@ -162,9 +161,9 @@ int main(int argc,char **argv){
         if(!strcmp(test,"playlist-quit")){
             launcher_lan_decline_next();launcher_lan_update(1);assert(quit==1);return 0;
         }
-        reset_ok=0;now++;launcher_lan_update(0);assert(resets==1&&!quit);
-        reset_ok=1;now+=1000;launcher_lan_update(0);now+=1000;launcher_lan_update(0);
-        assert(resets==2&&!quit);
+        now++;launcher_lan_update(0);
+        assert(!resets&&quit==1);
+        launcher_lan_update(1);assert(quit==1);return 0;
     }else if(!strcmp(test,"quick-finish")){
         postgame=2;launcher_lan_update(0);now+=30000;launcher_lan_update(0);assert(!resets&&!quit);
     }

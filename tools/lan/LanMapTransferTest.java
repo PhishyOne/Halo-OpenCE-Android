@@ -92,13 +92,25 @@ public final class LanMapTransferTest {
             Files.write(maps.resolve("c10.map"),new byte[2048]);
             List<LanMapTransfer.Source> sources=LanMapTransfer.catalog(host.toFile(),s->{},()->false);
             check(sources.size()==1 && sources.get(0).offer.id==3,"Only valid maps advertised");
+            byte[] wizard=map("wizard",65536);Files.write(maps.resolve("wizard.map"),wizard);
+            List<LanMapTransfer.Source> wizardOnly=LanMapTransfer.catalog(host.toFile(),
+                Collections.singleton("wizard.map"),s->{},()->false);
+            check(wizardOnly.size()==1&&LanMapTransfer.name(wizardOnly.get(0).offer.id).equals("wizard.map"),"Wizard is individually shareable");
+            check(SidewinderRepair.detect(Arrays.copyOf(wizard,2048)).equals("wizard.map"),"Wizard repair identity");
+            try(Peer wizardPeer=new Peer(wizardOnly)){
+                LanMapTransfer.Offer w=LanMapTransfer.list(wizardPeer.connection()).get(0);
+                File part=LanMapTransfer.download(wizardPeer.connection(),w,client.toFile(),s->{},()->false);
+                LanMapTransfer.install(part,client.toFile(),()->false);
+                check(Arrays.equals(wizard,Files.readAllBytes(client.resolve("maps/wizard.map"))),"Wizard delivered, validated and installed");
+            }
+            Files.delete(maps.resolve("wizard.map"));
             LanMapTransfer.Offer offer=sources.get(0).offer;
             check(response(request(255,offer.digest,0,100),sources)==LanMapTransfer.DENIED,"Unknown ID");
             check(response(request(3,offer.digest,-1,100),sources)==LanMapTransfer.DENIED,"Negative offset");
             check(response(request(3,offer.digest,0,LanMapTransfer.CHUNK+1),sources)==LanMapTransfer.DENIED,"Oversized chunk");
             check(response(request(3,offer.digest,offer.size-1,2),sources)==LanMapTransfer.DENIED,"Range exceeds file");
             check(response(request(3,new byte[32],0,100),sources)==LanMapTransfer.DENIED,"Wrong snapshot digest");
-            reject(()->new LanMapTransfer.Offer(11,5000,new byte[32]),"ID outside allowlist");
+            reject(()->new LanMapTransfer.Offer(LanMapTransfer.ORIGINAL_MAPS.length,5000,new byte[32]),"ID outside allowlist");
             reject(()->new LanMapTransfer.Offer(0,LanMapTransfer.MAX_MAP+1,new byte[32]),"Unbounded map size");
             reject(()->LanMapTransfer.connect("example.org"),"DNS accepted");
             reject(()->LanMapTransfer.connect("8.8.8.8"),"Public network accepted");

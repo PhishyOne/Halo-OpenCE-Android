@@ -1260,6 +1260,7 @@ public class LauncherActivity extends Activity {
                 labels[i] = map.label;
                 if (map.id.equals(selected)) position = i;
             }
+            if(position==0&&directMaps.size()>1)position=1;
             directMap.replaceChoices(labels, position);
         };
         refreshDirectMaps.run();
@@ -1288,6 +1289,9 @@ public class LauncherActivity extends Activity {
             directMode.replaceChoices(names,selectedIndex);
         };
         refreshDirectPresets.run();
+        Button offlineWorkshop=new Button(this);offlineWorkshop.setText("CUSTOM GAME MODES");
+        hudButton(offlineWorkshop,false);directMatchPanel.addView(offlineWorkshop);
+        offlineWorkshop.setOnClickListener(v->MatchWorkshopUi.show(this,dataRoot,refreshDirectPresets));
         directMode.onSelectionChanged(()->{
             MatchWorkshop.Preset selected=directPresets.get(directMode.getSelectedItemPosition());
             offlinePreferences.edit().putString("direct_mode",selected.id.isEmpty()?selected.base:selected.id).apply();

@@ -119,6 +119,7 @@ symbols in this file:
 #include "battle_royale_flight.h" /* port: the Royale island HUD */
 #include "killstreak_recon.h" /* port: port/linux/game/killstreak_recon.c */
 #include "killstreak_orbital.h" /* port: port/linux/game/killstreak_orbital.c */
+#include "bomb.h" /* port: in-game demolition instructions and progress */
 #include "commander_tactical.h" /* port: port/linux/game/commander_tactical.c */
 
 /* ---------- constants */
@@ -1526,6 +1527,34 @@ static void hud_draw_match_timer(
 	return;
 }
 
+/* port: the scoreboard's mode title is not an in-game interaction prompt.
+ * Keep the demolition instructions visible without holding the scoreboard. */
+static void hud_draw_bomb_objective(long player_index)
+{
+    long font_index=hud_get_font_index();
+    wchar_t message[80];
+    real_argb_color color;
+    rectangle2d bounds,bar;
+    int progress;
+    if(!bomb_enabled()||!game_engine_in_play()||font_index==NONE)return;
+    bomb_format_title(player_index,message);
+    bounds.x0=render.camera.window_bounds.x0-render.camera.viewport_bounds.x0+140;
+    bounds.x1=render.camera.window_bounds.x1-render.camera.viewport_bounds.x0-140;
+    bounds.y0=render.camera.window_bounds.y0-render.camera.viewport_bounds.y0+105;
+    bounds.y1=bounds.y0+32;
+    color.alpha=1.0f;color.red=1.0f;color.green=0.95f;color.blue=0.65f;
+    draw_string_set_draw_mode(font_index,NONE,2,0,&color);
+    rasterizer_draw_unicode_string(&bounds,NULL,NULL,0,message);
+    progress=bomb_hud_progress(player_index);
+    if(progress>=0){
+        bar.x0=(bounds.x0+bounds.x1)/2-90;bar.x1=bar.x0+180;
+        bar.y0=bounds.y1+2;bar.y1=bar.y0+5;
+        draw_quad(&bar,0xC0202838);
+        bar.x1=bar.x0+180*PIN(progress,0,100)/100;
+        if(bar.x1>bar.x0)draw_quad(&bar,0xFFFFD966);
+    }
+}
+
 void hud_draw_screen(
 	void)
 {
@@ -1575,6 +1604,8 @@ void hud_draw_screen(
 			hud_scripted_globals->show_hud)
 		{
 			hud_draw_match_timer();
+            /* port: Bomb Run must expose its hold action during play. */
+            hud_draw_bomb_objective(player_index);
 		}
 
 		if (!game_time_get_paused() &&

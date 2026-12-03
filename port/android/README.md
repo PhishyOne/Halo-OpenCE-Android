@@ -960,3 +960,16 @@ an unload summary and the first allocation failure per cache lifetime in the
 normal platform log. No test log files, per-frame reports, texture fingerprints
 or uniform readbacks run in the permanent build. The cache can still exhaust
 its limit or system memory; normal fallback handling remains available.
+
+### Play-night launcher corrections
+
+Radar is translated as a single panel to the upper left, including its blips.
+Joining players see map pictures in their lobby playlist. Offline Match defaults
+to an installed map and exposes Custom Game Modes (the shared Match Workshop).
+Lobby name changes also update the career/leaderboard name while keeping the
+permanent identity. A default Spartan career name falls back to a saved lobby name.
+Share Maps lists original multiplayer maps individually, including Wizard; the
+receiving phone uses Repair From Host for these original Xbox files.
+Bomb Run displays its instructions and interaction progress during play. Holding
+X at a site readies the carrier’s physical skull before the five-second plant;
+release, movement, death or a deliberate weapon switch still cancels progress.

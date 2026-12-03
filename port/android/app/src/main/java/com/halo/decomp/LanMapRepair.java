@@ -101,35 +101,42 @@ final class LanMapRepair {
             }
             List<String> choices = new ArrayList<>();
             List<String> labels = new ArrayList<>();
-            choices.add(""); labels.add("Original maps (for Repair From Host)");
+            for(String name:LanMapTransfer.ORIGINAL_MAPS){
+                File file=new File(new File(root,"maps"),name);
+                if(file.isFile()&&file.length()>2048){choices.add("stock:"+name);labels.add("Original: "+SidewinderRepair.titleFor(name));}
+            }
             for (String name : names) {
                 if (name.endsWith(".bmp")) continue; // included with its matching map
                 choices.add(name);
                 labels.add(LanCustomMapTransfer.resource(name) ? "Resource: " + name : name);
             }
             boolean[] selected = new boolean[choices.size()];
-            selected[0] = true;
+            // Select only the maps you intend to send.
             new HaloDialog.Builder(activity).setTitle("Choose maps to share")
-                .setMessage("Friends can receive selected custom maps. Available previews and shared resources are included automatically.")
+                .setMessage("Select original or custom maps. Friends use Repair From Host for originals, Receive Maps for custom maps. Previews and resources are included with custom maps.")
                 .setMultiChoiceItems(labels.toArray(new String[0]), selected,
                     (d, index, checked) -> selected[index] = checked)
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("SHARE", (d, which) -> {
                     List<String> custom = new ArrayList<>();
-                    for (int i = 1; i < choices.size(); i++) if (selected[i]) custom.add(choices.get(i));
-                    if (!selected[0] && custom.isEmpty()) { message("Choose at least one map."); return; }
-                    share(selected[0], custom);
+                    Set<String> originals=new HashSet<>();
+                    for (int i = 0; i < choices.size(); i++) if (selected[i]) {
+                        String name=choices.get(i);
+                        if(name.startsWith("stock:"))originals.add(name.substring(6));else custom.add(name);
+                    }
+                    if (originals.isEmpty() && custom.isEmpty()) { message("Choose at least one map."); return; }
+                    share(originals, custom);
                 }).show();
         }
     }
 
-    private void share(boolean originals, List<String> selected) {
+    private void share(Set<String> originals, List<String> selected) {
         if (!begin()) return;
         pause.setText("STOP SHARING");
         worker = new Thread(() -> {
             try {
-                List<LanMapTransfer.Source> sources = originals ?
-                    LanMapTransfer.catalog(root, this::progress, () -> stopped) : Collections.emptyList();
+                List<LanMapTransfer.Source> sources = !originals.isEmpty() ?
+                    LanMapTransfer.catalog(root, originals, this::progress, () -> stopped) : Collections.emptyList();
                 List<LanCustomMapTransfer.Source> custom =
                     LanCustomMapTransfer.catalog(root, selected, this::progress, () -> stopped);
                 LanMapTransfer.canceled(() -> stopped);
@@ -279,7 +286,7 @@ final class LanMapRepair {
                     LanMapTransfer.install(downloaded, root, () -> stopped); repaired++;
                 }
                 report.append("✓ Repaired ").append(repaired).append(" maps; kept ").append(kept)
-                    .append(" healthy maps. Host offered ").append(offers.size()).append("/11 maps.\n");
+                    .append(" healthy maps. Host offered ").append(offers.size()).append("/"+LanMapTransfer.ORIGINAL_MAPS.length+" maps.\n");
             } catch (Exception failure) {
                 report.append(stopped ? "Paused" : "Transfer stopped").append(" after ").append(repaired)
                     .append(" repairs. Completed repairs are kept.\n")

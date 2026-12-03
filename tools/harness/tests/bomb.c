@@ -166,6 +166,7 @@ static void unit_network_forget_weapon(long index,short slot) {
     if(u->unit.current_weapon_index==slot)u->unit.current_weapon_index=0;
     if(u->unit.desired_weapon_index==slot)u->unit.desired_weapon_index=0;
 }
+static void player_control_set_desired_weapon(long index,short slot) {unit_try_and_get(index)->unit.desired_weapon_index=slot;}
 static void platform_log(const char *fmt,...) {(void)fmt;}
 static int usnprintf(wchar_t *buf,int n,const wchar_t *fmt,...) {(void)fmt;wcsncpy(buf,L"TEST",n);return 4;}
 static int usprintf(wchar_t *buf,const wchar_t *fmt,...) {va_list ap;int n;va_start(ap,fmt);n=vswprintf(buf,32,fmt,ap);va_end(ap);return n;}
@@ -525,11 +526,10 @@ static void test_physical_bomb_and_carrier_death(void) {
     CHECK(units[0].unit.current_weapon_index==0);
     CHECK(allow_pick_up(unit_ids[0],bomb_object) && !allow_pick_up(unit_ids[1],bomb_object));
     CHECK(allow_pick_up(unit_ids[1],units[1].unit.weapon_object_indices[0]));
-    /* X with a gun selected cannot plant. The skull must be in hand. */
+    /* Human X holds ready the physical skull before counting the plant. */
     units[0].object.position=anchors[1];
-    for(i=0;i<180;i++)next_tick(player_ids[0],1);
-    CHECK(state.phase==BOMB_ACTIVE && state.progress==0 && audio[0]==0);
-    units[0].unit.current_weapon_index=2;
+    next_tick(player_ids[0],1);
+    CHECK(units[0].unit.current_weapon_index==2 && state.progress==0);
     for(i=0;i<149;i++)next_tick(player_ids[0],1);
     CHECK(state.progress==149 && state.phase==BOMB_ACTIVE && audio[0]==0);
     /* Death immediately before completion drops, without a planted callout.

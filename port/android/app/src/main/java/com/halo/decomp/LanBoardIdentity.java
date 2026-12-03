@@ -61,8 +61,13 @@ final class LanBoardIdentity {
     }
 
     static String name(Context context) {
-        return LanBoardProtocol.safeName(context.getSharedPreferences(
-            CAREER_PREFS, Context.MODE_PRIVATE).getString("name", "Spartan"));
+        SharedPreferences career=context.getSharedPreferences(CAREER_PREFS,Context.MODE_PRIVATE);
+        String name=career.getString("name","Spartan");
+        if("Spartan".equals(name)) {
+            String lobby=context.getSharedPreferences("lobby_profile_v1",Context.MODE_PRIVATE).getString("name",name);
+            if(lobby!=null&&!"Spartan".equals(lobby))name=lobby;
+        }
+        return LanBoardProtocol.safeName(name);
     }
 
     static LanBoardProtocol.Entry card(Context context, File root)

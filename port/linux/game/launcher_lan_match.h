@@ -293,8 +293,8 @@ static void launcher_lan_update(boolean menu)
 {
     enum { unused, wait_menu, wait_client, wait_match, finished };
     static int state=unused;
-    static unsigned long began,last_add,scoreboard_at,last_reset;
-    static boolean playlist,scoreboard,reset_sent;
+    static unsigned long began,last_add,scoreboard_at;
+    static boolean playlist,scoreboard;
     wchar_t tag[16];
     struct network_game_client *client;
     struct network_game_server *server;
@@ -319,18 +319,12 @@ static void launcher_lan_update(boolean menu)
         if (menu) {
             state=finished;launcher_lan_return(launcher_lan.completed?"Match complete.":"Left before the match ended.");
         } else if (playlist && game_engine_showing_postgame()) {
-            /* The engine finalizes scores before showing the scoreboard.
-             * Use the same server transition as the host's Continue button. */
+            /* Return every peer directly to the launcher. Resetting the
+             * native pregame can count down into the old map before the
+             * main-menu scenario loads, bypassing the playlist rotation. */
             launcher_lan.completed=TRUE;
             if (!scoreboard) {scoreboard=TRUE;scoreboard_at=now;}
-            if (!launcher_lan.local && !reset_sent && now-scoreboard_at>=8000UL && now-last_reset>=1000UL) {
-                server=global_network_game_server_get();
-                if (server) reset_sent=network_game_server_reset_to_pregame(server);
-                last_reset=now;
-            }
-            /* If the game link drops during postgame, the launcher still
-             * verifies everyone's return before it opens the next round. */
-            if (now-scoreboard_at>=20000UL) {
+            if (now-scoreboard_at>=8000UL) {
                 state=finished;launcher_lan_return("Match complete.");
             }
         }

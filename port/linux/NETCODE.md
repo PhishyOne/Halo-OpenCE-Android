@@ -1425,3 +1425,12 @@ speed limits remain unchanged. Only the host applies damage and creates
 loot. New br_gun_* map markers guarantee a weapon from the weapon palette;
 ammunition and health packs retain the general pool. Everyone needs this
 version for shared storm semantics. The existing route snapshot is unchanged.
+
+### Play-night correction compatibility
+
+Protocol 69 accompanies the camouflage aiming and Bomb Run interaction changes.
+Upgrade every participating phone together. Native playlist scoreboards now exit
+directly to the launcher after eight seconds; the launcher retains ownership of
+round order and its five-second intermission, rather than resetting native pregame
+into the previous map. Stock repair IDs 0–10 are unchanged; the remaining stock
+multiplayer maps are appended to the bounded repair catalog.

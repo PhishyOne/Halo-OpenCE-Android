@@ -5,6 +5,7 @@
 #include "game/game_engine_playlist.h"
 #include "game/players.h"
 #include "game/players_runtime.h"
+#include "game/player_control.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
@@ -354,11 +355,19 @@ boolean bomb_player_action(long index,struct player_action *action)
     if(!bomb_enabled()||!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS))return FALSE;
     p=player_try_and_get(index);
     u=living(p);slot_bomb=bomb_slot(u);
-    if(p && u && slot_bomb!=NONE &&
-       bots_machine_is_bot(p->network_player_data.machine_index) && interaction(index)!=2 &&
-       state.phase==BOMB_ACTIVE && site_at(&u->object.position)>=0)
-        action->desired_weapon_index=slot_bomb;
     held=TEST_FLAG(action->control_flags,_unit_control_action_bit)!=0;
+    /* Holding X at a site readies the carrier's skull automatically.
+     * A gun's current slot must not silently block a five-second plant. */
+    if(p && u && slot_bomb!=NONE &&
+       (held||bots_machine_is_bot(p->network_player_data.machine_index)) &&
+       state.phase==BOMB_ACTIVE && state.carrier_slot==slot &&
+       state.carrier_identity==bomb_identity(index) && p->team_index==state.attack_team &&
+       site_at(&u->object.position)>=0 &&
+       (action->desired_weapon_index==u->unit.current_weapon_index || action->desired_weapon_index==slot_bomb))
+    {
+        action->desired_weapon_index=slot_bomb;
+        player_control_set_desired_weapon(p->unit_index,slot_bomb);
+    }
     if(p&&bots_machine_is_bot(p->network_player_data.machine_index))held=TRUE;
     if(!(action->throttle.i*action->throttle.i+action->throttle.j*action->throttle.j<0.01f))held=FALSE;
     if(state.phase==BOMB_ACTIVE && action->desired_weapon_index!=slot_bomb)held=FALSE;
@@ -719,6 +728,11 @@ struct game_engine *bomb_engine_get(struct game_engine const *slayer)
     engine.format_message=NULL;engine.did_player_win=winner;
     return &engine;
 }
+int bomb_hud_progress(long index)
+{
+    if(!bomb_enabled()||state.actor_slot!=DATUM_INDEX_TO_ABSOLUTE_INDEX(index)||state.actor_slot<0)return -1;
+    return state.progress*100/(state.phase==BOMB_PLANTED?BOMB_DEFUSE_TICKS:BOMB_PLANT_TICKS);
+}
 void bomb_format_title(long index,wchar_t *title)
 {
     struct player_datum *p=player_try_and_get(index);
@@ -730,7 +744,7 @@ void bomb_format_title(long index,wchar_t *title)
     if(p&&p->team_index!=state.attack_team)task=state.phase==BOMB_PLANTED?L"HOLD X 5s TO DEFUSE":L"DEFEND A AND B";
     else if(state.phase==BOMB_ACTIVE&&state.carrier_slot==DATUM_INDEX_TO_ABSOLUTE_INDEX(index))
         task=bomb_slot(u)!=NONE && u->unit.current_weapon_index==bomb_slot(u)?
-            L"BOMB: HOLD X 5s AT A/B":L"CARRYING BOMB: Y TO SELECT";
+            L"BOMB: HOLD X 5s AT A/B":L"BOMB: HOLD X 5s AT A/B (AUTO READY)";
     if(state.phase==BOMB_FINISHED)
         usnprintf(title,80,state.reason==BOMB_ABORTED?L"Bomb Run unavailable: check map assets and teams":L"Bomb Run finished | Red %d - Blue %d",state.score[0],state.score[1]);
     else if(state.phase==BOMB_WAITING)

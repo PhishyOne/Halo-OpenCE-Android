@@ -63,6 +63,8 @@ final class SidewinderRepair {
         for (String scenario : CAMPAIGN_MAP_FILES)
             if (scenario.equals(targetMap))
                 return scenario.substring(0, scenario.length() - 4);
+        for(LauncherMatch.MapChoice map:LauncherMatch.STOCK)
+            if((map.id+".map").equals(targetMap))return map.id;
         throw new IOException("This map cannot be repaired by the launcher.");
     }
 
@@ -70,7 +72,9 @@ final class SidewinderRepair {
         for (int i = 0; i < CAMPAIGN_MAP_FILES.length; i++)
             if (CAMPAIGN_MAP_FILES[i].equals(targetMap))
                 return CAMPAIGN_MAP_TITLES[i];
-        return "Sidewinder";
+        for(LauncherMatch.MapChoice map:LauncherMatch.STOCK)
+            if((map.id+".map").equals(targetMap))return map.label;
+        return targetMap;
     }
 
     static final class Result {

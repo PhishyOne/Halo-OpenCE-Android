@@ -26,12 +26,14 @@ final class MatchWorkshopUi {
     private final Consumer<MatchWorkshop.Library> onSaved;
     private static final int RED=0xffe78c8c, BLUE=0xff8dbfff;
 
-    static void show(Activity activity,File dataRoot){
+    static void show(Activity activity,File dataRoot){show(activity,dataRoot,null);}
+    static void show(Activity activity,File dataRoot,Runnable changed){
         try{
             MatchWorkshopUi ui=new MatchWorkshopUi(activity,dataRoot,false,null);
             ui.home();
-            new HaloDialog.Builder(activity).setTitle("MATCH WORKSHOP")
+            HaloDialog dialog=new HaloDialog.Builder(activity).setTitle("MATCH WORKSHOP")
                 .setView(ui.body).setNegativeButton("CLOSE",null).show();
+            if(changed!=null)dialog.setOnDismissListener(d->changed.run());
         }catch(IOException|RuntimeException error){
             HaloNotice.makeText(activity,"Workshop unavailable: "+error.getMessage(),HaloNotice.LENGTH_LONG).show();
         }

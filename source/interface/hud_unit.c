@@ -1158,8 +1158,22 @@ void hud_render_unit_interface(
 					struct hud_absolute_placement_definition absolute_placement;
 					short draw_flags = 0;
 					point2d corner;
+                    struct motion_sensor_panel_definition sensor=hud_definition->motion_sensor;
+                    struct hud_placement_definition blips=hud_definition->blip_placement;
+#ifdef HALO_ANDROID
+                    /* port: translate the entire radar, including blips,
+                     * above the player's thumbs. Preserve bitmap registration. */
+                    short lift;
+#endif
 					/* port: its picture's left (NONE: none drawn) */
 					short motion_sensor_left = NONE;
+#ifdef HALO_ANDROID
+                    lift=(short)((render.camera.window_bounds.y1-render.camera.window_bounds.y0)/
+                        hud_globals_get_scale(local_player_count()>1)-140);
+                    sensor.background.placement.offset.y+=lift;
+                    sensor.foreground.placement.offset.y+=lift;
+                    blips.offset.y+=lift;
+#endif
 
 					absolute_placement.corner = _hud_anchor_bottom_left;
 					SET_FLAG(
@@ -1183,25 +1197,25 @@ void hud_render_unit_interface(
 						hud_state->last_motion_sensor_flash_time = NONE;
 					}
 
-					if (hud_definition->motion_sensor.background.interface_bitmap.index != NONE)
+					if (sensor.background.interface_bitmap.index != NONE)
 					{
 						/* port: none, unless it is drawn (its bitmap can be missing) */
 						hud_draw_last_left = NONE;
 						hud_draw_static_element(
 							local_player_index,
 							&absolute_placement,
-							&hud_definition->motion_sensor.background,
+							&sensor.background,
 							draw_flags,
 							NONE);
 						/* port: where it is (the text chat goes above it) */
 						motion_sensor_left = hud_draw_last_left;
 					}
-					if (hud_definition->motion_sensor.foreground.interface_bitmap.index != NONE)
+					if (sensor.foreground.interface_bitmap.index != NONE)
 					{
 						hud_draw_static_element(
 							local_player_index,
 							&absolute_placement,
-							&hud_definition->motion_sensor.foreground,
+							&sensor.foreground,
 							draw_flags,
 							NONE);
 					}
@@ -1209,7 +1223,7 @@ void hud_render_unit_interface(
 					hud_calculate_point(
 						local_player_index,
 						&absolute_placement,
-						&hud_definition->blip_placement,
+						&blips,
 						NULL,
 						local_player_count() > 1,
 						0.0f,

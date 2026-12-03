@@ -190,4 +190,8 @@ distance) for its height above the enemy hunted (or the bot): VETERAN 1.5 a
 unit up to 4.5, LEGENDARY 2 a unit up to 6; none below */
 float bots_combat_high_ground(short skill, float height_above);
 
+
+/* Angular uncertainty against active camouflage; normal accuracy up close. */
+float bots_combat_camo_error(float distance, float amount);
+
 #endif
