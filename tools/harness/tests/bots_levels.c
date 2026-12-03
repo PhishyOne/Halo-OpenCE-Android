@@ -57,13 +57,14 @@ static float grenade_rate(short skill, float distance, int first_contact, int ab
 
 int main(int argc, char **argv)
 {
+
+	char const *case_name = argc > 1 ? argv[1] : "";
+	short skill;
     CHECK(bots_combat_camo_error(1.0f,1.0f)==0.0f,"close camouflage");
     CHECK(bots_combat_camo_error(30.0f,0.0f)==0.0f,"visible aim");
     CHECK(bots_combat_camo_error(12.0f,1.0f)>bots_combat_camo_error(4.0f,1.0f),"range scales camouflage error");
     CHECK(bots_combat_camo_error(30.0f,1.0f)==8.0f,"bounded distant camouflage");
 
-	char const *case_name = argc > 1 ? argv[1] : "";
-	short skill;
 
 	/* the bots' levels as they were are kept number for number: easy,
 	normal, heroic and legendary (but their jump chance: the jumps in a

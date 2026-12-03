@@ -434,7 +434,7 @@ jobs:
             port/android/app/src/main/java/com/halo/decomp/LanConfig.java \
             tools/lan/LanConfigSmokeTest.java
           java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.LanConfigSmokeTest
-          javac -d "$RUNNER_TEMP/halo-test-classes" port/android/app/src/main/java/com/halo/decomp/SidewinderRepair.java tools/lan/SidewinderRepairTest.java
+          javac -cp "$RUNNER_TEMP/halo-test-classes" -d "$RUNNER_TEMP/halo-test-classes" port/android/app/src/main/java/com/halo/decomp/SidewinderRepair.java tools/lan/SidewinderRepairTest.java
           java -cp "$RUNNER_TEMP/halo-test-classes" com.halo.decomp.SidewinderRepairTest
           # Original Xbox campaign maps are not Custom Edition map shares.
           # Validate fixed-ID repair, private document export, rollback and

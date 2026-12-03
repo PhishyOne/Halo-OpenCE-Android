@@ -1426,7 +1426,7 @@ loot. New br_gun_* map markers guarantee a weapon from the weapon palette;
 ammunition and health packs retain the general pool. Everyone needs this
 version for shared storm semantics. The existing route snapshot is unchanged.
 
-### Play-night correction compatibility
+### Play-night correction compatibility (version 69)
 
 Protocol 69 accompanies the camouflage aiming and Bomb Run interaction changes.
 Upgrade every participating phone together. Native playlist scoreboards now exit
