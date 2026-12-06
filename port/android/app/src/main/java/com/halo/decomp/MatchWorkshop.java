@@ -31,16 +31,25 @@ final class MatchWorkshop {
     static final Set<String> STOCK=new HashSet<>(Arrays.asList("beavercreek","sidewinder",
         "damnation","ratrace","prisoner","hangemhigh","chillout","carousel",
         "boardingaction","bloodgulch","wizard","putput","longest"));
+    static final String[] CAMPAIGN={"a10","a30","a50","b30","b40","c10","c20","c40","d20","d40"};
+    static final String[] CAMPAIGN_NAMES={"The Pillar of Autumn","Halo","The Truth and Reconciliation",
+        "The Silent Cartographer","Assault on the Control Room","343 Guilty Spark","The Library",
+        "Two Betrayals","Keyes","The Maw"};
+    static final String[] CAMPAIGN_DIFFICULTIES={"Easy","Normal","Heroic","Legendary"};
+    static boolean campaignMap(String map){
+        return map!=null&&map.startsWith("campaign:")&&Arrays.asList(CAMPAIGN).contains(map.substring(9));
+    }
 
     enum Assignment { BALANCED, BOTS_VS_PLAYERS, MANUAL, FREE_FOR_ALL }
     enum Side { RED, BLUE }
-    enum Family { SLAYER, CTF, KING, ODDBALL, RACE, INFECTION, GUN_GAME, VIP, BOMB }
+    enum Family { SLAYER, CTF, KING, ODDBALL, RACE, INFECTION, GUN_GAME, VIP, BOMB, COOP }
 
     static int baseIndex(String id) {
         for(int i=0;i<BASE_IDS.length;i++) if(BASE_IDS[i].equals(id)) return i;
         return -1;
     }
     static Family family(String base) {
+        if("coop".equals(base))return Family.COOP;
         if(baseIndex(base)<0) throw new IllegalArgumentException("Unknown base mode");
         if(base.equals("infection")) return Family.INFECTION;
         if(base.equals("gun_game")) return Family.GUN_GAME;
@@ -196,6 +205,7 @@ final class MatchWorkshop {
         return id;
     }
     static String checkedMap(String id) {
+        if(campaignMap(id))return id;
         if(id!=null&&STOCK.contains(id)) return id;
         if(id!=null&&id.startsWith("ce:")) {
             String n=id.substring(3);
@@ -209,9 +219,11 @@ final class MatchWorkshop {
         final int revision;
         final Map<String,Integer> overrides;
         Preset(String id,String name,String base,int revision,Map<String,Integer> rules) {
-            if(baseIndex(base)<0||revision<0) throw new IllegalArgumentException("Invalid mode");
+            boolean coop="coop".equals(base);
+            if((baseIndex(base)<0&&!coop)||revision<0) throw new IllegalArgumentException("Invalid mode");
+            if(coop&&(!id.isEmpty()||!rules.isEmpty()))throw new IllegalArgumentException("Campaign uses its original rules");
             if(id.isEmpty()) {
-                if(revision!=0||!rules.isEmpty()||!BASE_LABELS[baseIndex(base)].equals(name))
+                if(revision!=0||!rules.isEmpty()||!(coop?"Campaign Co-op":BASE_LABELS[baseIndex(base)]).equals(name))
                     throw new IllegalArgumentException("Standard modes cannot be modified");
             } else {checkedId(id);if(revision<1)throw new IllegalArgumentException("Invalid revision");}
             this.id=id;this.name=checkedName(name);this.base=base;this.revision=revision;
@@ -224,7 +236,7 @@ final class MatchWorkshop {
             }
             overrides=Collections.unmodifiableMap(copy);
         }
-        static Preset standard(String base){int i=baseIndex(base);if(i<0)throw new IllegalArgumentException("Unknown mode");return new Preset("",BASE_LABELS[i],base,0,Collections.emptyMap());}
+        static Preset standard(String base){if("coop".equals(base))return new Preset("","Campaign Co-op",base,0,Collections.emptyMap());int i=baseIndex(base);if(i<0)throw new IllegalArgumentException("Unknown mode");return new Preset("",BASE_LABELS[i],base,0,Collections.emptyMap());}
         boolean teams(){return overrides.containsKey("teams")?overrides.get("teams")!=0:teamDefault(base);}
         Preset saveAs(String name,Map<String,Integer> rules){return new Preset(newId(),name,base,1,rules);}
         Preset revise(String name,Map<String,Integer> rules){
@@ -301,8 +313,13 @@ final class MatchWorkshop {
         final boolean killstreak;
         Entry(String map,Preset preset,Bots bots,boolean killstreak) {
             this.map=checkedMap(map);this.preset=Objects.requireNonNull(preset);
-            this.bots=Objects.requireNonNull(bots).forMode(preset.teams());this.killstreak=killstreak;
+            if(campaignMap(map)!=coop())throw new IllegalArgumentException("Choose a map for this game mode");
+            Objects.requireNonNull(bots);
+            if(coop()&&bots.difficulty>=CAMPAIGN_DIFFICULTIES.length)throw new IllegalArgumentException("Invalid campaign difficulty");
+            this.bots=coop()?Bots.ffa(0,bots.difficulty):bots.forMode(preset.teams());this.killstreak=!coop()&&killstreak;
         }
+        boolean coop(){return "coop".equals(preset.base);}
+        String description(){return coop()?CAMPAIGN_DIFFICULTIES[bots.difficulty]:bots.description();}
         Entry withPreset(Preset p){return new Entry(map,p,bots,killstreak);}
     }
     static final class Playlist {
@@ -312,7 +329,7 @@ final class MatchWorkshop {
         Playlist(String id,String name,List<Entry> entries,boolean shuffle,boolean loop) {
             this.id=checkedId(id);this.name=checkedName(name);
             if(entries.size()>MAX_ENTRIES)throw new IllegalArgumentException("Playlist is full");
-            ArrayList<Entry> copy=new ArrayList<>(entries);for(Entry e:copy)Objects.requireNonNull(e);
+            ArrayList<Entry> copy=new ArrayList<>(entries);for(Entry e:copy){Objects.requireNonNull(e);if(e.coop())throw new IllegalArgumentException("Campaign progresses through its original mission sequence; use Quick Match");}
             this.entries=Collections.unmodifiableList(copy);this.shuffle=shuffle;this.loop=loop;
         }
         Playlist reorder(int from,int to) {

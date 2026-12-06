@@ -420,6 +420,8 @@ typedef char players_static_data_screen_flash_offset_assert[
 
 /* ---------- prototypes */
 
+/* port: scoped placement while the host creates a co-op player. */
+static long players_coop_spawn_beside_index = NONE;
 static boolean players_respawn_network_coop(
 	boolean first_spawn);
 static struct player_starting_location const *players_coop_spawn_location(
@@ -1448,6 +1450,8 @@ static void player_spawn(
 		/* port: a network co-op respawn starts behind its teammate
 		(players_coop_spawn_location) */
 		starting_location = players_coop_spawn_location(&spawn_location);
+		/* port: no unsafe level-start fallback when a teammate has no supported spot. */
+		if (!starting_location && players_coop_spawn_beside_index != NONE) return;
 		if (!starting_location && starting_location_index != NONE)
 			starting_location = player_get_starting_location(starting_location_index);
 		if (starting_location)
@@ -2559,9 +2563,6 @@ static boolean player_place_beside_teammate(
 	long player_index);
 static long players_coop_respawn_unit(
 	void);
-static boolean players_coop_respawn_beside(
-	long player_index,
-	long anchor_unit_index);
 
 /* How long into a level the extra players wait before spawning. The opening
 cutscene starts a tick or so in, and the first player may still be somewhere
@@ -2579,7 +2580,7 @@ static boolean players_coop_extras_held(
 
 /* Co-op host: TRUE if a player who hasn't spawned on this level yet may
 spawn now. The first player spawns at once (the level's script places them).
-The others spawn beside a teammate (player_place_beside_teammate) once nothing
+The others spawn beside a teammate (players_coop_spawn_first) once nothing
 holds them back (players_coop_extras_held): when the opening cutscene ends or
 is skipped, or straight away if they join later. */
 static boolean players_coop_may_spawn(
@@ -2886,46 +2887,31 @@ static long players_coop_respawn_unit(
 	return NONE;
 }
 
-/* the teammate a network co-op respawn is for, while player_spawn makes
-the player (players_respawn_network_coop), else NONE */
-static long players_coop_spawn_beside_index = NONE;
+#include "coop_spawn_geometry.h" /* port: supported floor, clearance and same-level placement */
 
-/* how far behind the teammate a respawn starts (world units) past what it
-rides (its bounding sphere) */
-#define COOP_SPAWN_BEHIND_DISTANCE 0.5f
-
-/* port: where player_spawn makes a network co-op respawn: behind the
-teammate it is for, facing their way, in the loaded structure BSP (or on the
-teammate, where behind them is outside it). Spawned at the level's start, a
-player whose teleport beside the teammate found no room (one riding a
-vehicle) was left there, outside the BSP, for the stranded rescue to take
-to the last checkpoint. NULL when no respawn is being made. */
+/* port: choose a supported spot beside the anchor, else a spawnable teammate
+in its group. NULL keeps the player waiting; it never means a level-start
+fallback while the host is creating a co-op respawn. */
 static struct player_starting_location const *players_coop_spawn_location(
-	struct player_starting_location *location)
+    struct player_starting_location *location)
 {
-	struct object_datum *beside;
-
-	if (players_coop_spawn_beside_index == NONE)
-		return NULL;
-	beside = object_get(object_get_ultimate_parent(players_coop_spawn_beside_index));
-	csmemset(location, 0, sizeof(*location));
-	point_from_line3d(&beside->object.position, &beside->object.forward,
-		-(beside->object.bounding_sphere_radius + COOP_SPAWN_BEHIND_DISTANCE), &location->position);
-	/* (in front of them where behind is on a loading zone, which would switch
-	the BSP back: player_position_switches_bsp) */
-	if (player_position_switches_bsp(&location->position))
-	{
-		point_from_line3d(&beside->object.position, &beside->object.forward,
-			beside->object.bounding_sphere_radius + COOP_SPAWN_BEHIND_DISTANCE, &location->position);
-	}
-	if (scenario_leaf_index_from_point(&location->position) == NONE ||
-		player_position_switches_bsp(&location->position))
-	{
-		location->position = beside->object.position;
-	}
-	location->facing = arctangent(beside->object.forward.j, beside->object.forward.i);
-
-	return location;
+    struct data_iterator iterator;
+    struct player_datum *other;
+    real_point3d const *anchor;
+    if(players_coop_spawn_beside_index==NONE)return NULL;
+    csmemset(location,0,sizeof(*location));
+    if(coop_spawn_near(players_coop_spawn_beside_index,location))return location;
+    anchor=&object_get(players_coop_spawn_beside_index)->object.bounding_sphere_center;
+    data_iterator_new(&iterator,player_data);
+    while((other=data_iterator_next(&iterator))!=NULL){
+        if(other->unit_index==NONE || other->unit_index==players_coop_spawn_beside_index ||
+            player_spawnable_beside(other)==NONE)continue;
+        if(players_coop_use_majority() && distance_squared3d(anchor,
+            &object_get(other->unit_index)->object.bounding_sphere_center)>COOP_MAJORITY_RADIUS*COOP_MAJORITY_RADIUS)
+            continue;
+        if(coop_spawn_near(other->unit_index,location))return location;
+    }
+    return NULL;
 }
 
 /* Network co-op respawn: the dead come back beside the first safe teammate,
@@ -2977,15 +2963,26 @@ static boolean players_respawn_network_coop(
 		players_coop_spawn_beside_index = NONE;
 		if (player->unit_index == NONE)
 			result = FALSE;
-		/* (beside that teammate, else somewhere in their group; with no
-		room, left behind them, where player_spawn put them) */
-		else if (!players_coop_respawn_beside(iterator.datum_index, safe_unit_index))
-			result = FALSE;
+		/* port: the new unit is already in the validated spot; a generic
+		teleport can push it upward onto a roof or leave it above a void. */
 	}
 	if (result)
 		players_coop_state.respawn_wait_since = 0;
 
 	return result;
+}
+
+/* port: initial joins also require a supported spot near a living teammate. */
+static void players_coop_spawn_first(long player_index)
+{
+    struct data_iterator iterator;
+    struct player_datum *other;
+    data_iterator_new(&iterator,player_data);
+    while((other=data_iterator_next(&iterator))!=NULL){
+        if(other->unit_index!=NONE){players_respawn_network_coop(TRUE);return;}
+    }
+    /* A late join during a team wipe waits for checkpoint recovery. */
+    if(!players_checkpoint.valid)player_spawn(player_index);
 }
 
 /* What a new player can spawn beside: the player's unit on foot, or the
@@ -3264,49 +3261,6 @@ static boolean player_place_beside_teammate(
 	{
 		if (iterator.datum_index != player_index && player_spawnable_beside(other) != NONE &&
 			player_teleport(player_index, other->unit_index, &object_get(other->unit_index)->object.bounding_sphere_center))
-		{
-			return TRUE;
-		}
-	}
-
-	return FALSE;
-}
-
-/* Moves a respawned player beside the chosen teammate. In a massive game
-the other spots tried are only teammates in that same group, so a failed
-spot beside the anchor does not send them to a player off on their own.
-Smaller games still try any teammate with room. FALSE leaves the player
-where player_spawn put them, behind the anchor. */
-static boolean players_coop_respawn_beside(
-	long player_index,
-	long anchor_unit_index)
-{
-	real_point3d anchor_position;
-	struct data_iterator iterator;
-	struct player_datum *other;
-	real radius_squared;
-
-	if (player_get(player_index)->unit_index == NONE)
-		return FALSE;
-	anchor_position = object_get(anchor_unit_index)->object.bounding_sphere_center;
-	if (player_teleport(player_index, anchor_unit_index, &anchor_position))
-		return TRUE;
-	if (!players_coop_use_majority())
-		return player_place_beside_teammate(player_index);
-
-	radius_squared = COOP_MAJORITY_RADIUS * COOP_MAJORITY_RADIUS;
-	data_iterator_new(&iterator, player_data);
-	while ((other = data_iterator_next(&iterator)) != NULL)
-	{
-		if (iterator.datum_index == player_index || other->unit_index == NONE ||
-			other->unit_index == anchor_unit_index || player_spawnable_beside(other) == NONE)
-		{
-			continue;
-		}
-		if (distance_squared3d(&anchor_position,
-				&object_get(other->unit_index)->object.bounding_sphere_center) <= radius_squared &&
-			player_teleport(player_index, other->unit_index,
-				&object_get(other->unit_index)->object.bounding_sphere_center))
 		{
 			return TRUE;
 		}
@@ -4983,8 +4937,7 @@ void players_update_before_game(
 							player_spawn(iterator.datum_index);
 						else if (players_coop_may_spawn())
 						{
-							player_spawn(iterator.datum_index);
-							player_place_beside_teammate(iterator.datum_index);
+							players_coop_spawn_first(iterator.datum_index);
 						}
 						else if (players_coop_use_majority() && !cinematic_in_progress() &&
 							players_checkpoint.valid)

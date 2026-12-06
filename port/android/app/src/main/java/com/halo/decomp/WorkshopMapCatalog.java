@@ -60,6 +60,23 @@ final class WorkshopMapCatalog {
     }
     static String label(List<MapItem> maps,String id){
         for(MapItem m:maps)if(m.id.equals(id))return m.name;
+        if(MatchWorkshop.campaignMap(id))return MatchWorkshop.CAMPAIGN_NAMES[Arrays.asList(MatchWorkshop.CAMPAIGN).indexOf(id.substring(9))];
         return (id.startsWith("ce:")?id.substring(3):id)+" (missing)";
+    }
+    static List<MapItem> campaign(File root){
+        List<MapItem> result=new ArrayList<>();
+        if(root==null)return result;
+        File dir=new File(root,"maps");
+        if(Files.isSymbolicLink(dir.toPath()))return result;
+        for(int i=0;i<MatchWorkshop.CAMPAIGN.length;i++){
+            String key="campaign:"+MatchWorkshop.CAMPAIGN[i];
+            File file=new File(dir,MatchWorkshop.CAMPAIGN[i]+".map");
+            if(!file.isFile()||file.length()<=2048||Files.isSymbolicLink(file.toPath()))continue;
+            try(RandomAccessFile input=new RandomAccessFile(file,"r")){
+                input.seek(96);if(input.readUnsignedByte()!=0||input.readUnsignedByte()!=0)continue;
+                result.add(new MapItem(key,MatchWorkshop.CAMPAIGN_NAMES[i],file,preview(dir,MatchWorkshop.CAMPAIGN[i])));
+            }catch(IOException|RuntimeException unavailable){}
+        }
+        return result;
     }
 }

@@ -53,7 +53,7 @@ final class LobbyModel {
             if(entries.size()>MatchWorkshop.MAX_ENTRIES||!playlist&&entries.size()!=1)throw new IllegalArgumentException("Invalid match plan");
             this.playlist=playlist;this.shuffle=playlist&&shuffle;this.loop=playlist&&loop;
             this.entries=Collections.unmodifiableList(new ArrayList<>(entries));
-            for(MatchWorkshop.Entry e:this.entries)Objects.requireNonNull(e);
+            for(MatchWorkshop.Entry e:this.entries){Objects.requireNonNull(e);if(playlist&&e.coop())throw new IllegalArgumentException("Use Quick Match for campaign co-op");}
         }
         static Plan from(MatchWorkshop.Library lib){
             if(!lib.playlistMode)return new Plan("Quick Match",false,false,false,Collections.singletonList(lib.quick));
@@ -146,7 +146,7 @@ final class LobbyModel {
             }
             if(entry==null)blocker="Select a match or a nonempty playlist first.";
             else if(!allocation.valid)blocker=allocation.warning;
-            else if(members.size()+allocation.bots()<2)blocker="At least two participants are needed.";
+            else if(!entry.coop()&&members.size()+allocation.bots()<2)blocker="At least two participants are needed.";
             else if(s.teams()&&(red+allocation.red==0||blue+allocation.blue==0))
                 blocker="Both teams need at least one participant.";
             else blocker="";

@@ -65,7 +65,13 @@ final class LauncherLobbyUi implements AutoCloseable {
     LauncherLobbyUi(Activity a,File root,LinearLayout parent,Runnable classic,BooleanSupplier canOpen,MatchLauncher launcher){
         activity=a;dataRoot=root;body=parent;this.classic=classic;this.launcher=launcher;this.canOpen=canOpen;
         prefs=a.getSharedPreferences("lobby_profile_v1",Activity.MODE_PRIVATE);
-        showSelection();
+        LobbySessionService.Session saved=LobbySessionService.take();
+        if(saved==null)showSelection();
+        else{
+            host=saved.host;guest=saved.guest;snapshot=saved.snapshot;launchedRound=saved.round;
+            mapServer=saved.maps;updateServer=saved.updates;sessionMaps=saved.catalog;
+            inGame=true;lastContact=LanLobbyTransport.now();showSession();
+        }
     }
     private int dp(int x){return Math.round(x*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout col(){LinearLayout c=new LinearLayout(activity);c.setOrientation(LinearLayout.VERTICAL);return c;}
@@ -180,18 +186,23 @@ final class LauncherLobbyUi implements AutoCloseable {
     private void create(String lobbyName){
         if(!allowed()||snapshot!=null)return;
         busy=true;final int g=++generation;final String name=profileName();final int color=profileColor();
+        final File privateRoot=activity.getFilesDir(),logRoot=dataRoot;
         status.setText("Opening lobby on this LAN…");
         work.execute(()->{
             LanLobbyTransport.Host opened=null;
             try{
                 MatchWorkshop.Library lib=MatchWorkshop.read(activity.getFilesDir());
                 LobbyModel model=new LobbyModel(lobbyName,name,color,LobbyModel.Plan.from(lib));
-                model.lateSeats=(round,peer,local)->NativeLobbyMatch.publishLateSeat(activity.getFilesDir(),round,peer,local);
+                model.lateSeats=(round,peer,local)->{
+                    try{NativeLobbyMatch.publishLateSeat(privateRoot,round,peer,local);
+                        RecordingLog.append(logRoot,"lobby_late_seat_ready","seat="+(round.members.size()-1));
+                    }catch(RuntimeException failure){RecordingLog.failure(logRoot,"lobby_late_seat_failed",failure);throw failure;}
+                };
                 opened=new LanLobbyTransport.Host(model);opened.open();
                 LobbyModel.Snapshot s=model.hostSnapshot(LanLobbyTransport.now());
                 final LanLobbyTransport.Host result=opened;
                 List<WorkshopMapCatalog.MapItem> maps=WorkshopMapCatalog.installed(dataRoot);
-                ui.post(()->{if(closed||g!=generation){result.close();return;}host=result;snapshot=s;updateServer=LanUpdateServer.start(activity);sessionMaps=maps;prefs.edit().putString("last_lobby_name",s.lobbyName).apply();busy=false;connectionLost=false;lastContact=LanLobbyTransport.now();showSession();schedule();});
+                ui.post(()->{if(closed||g!=generation){result.close();return;}host=result;snapshot=s;updateServer=LanUpdateServer.start(activity.getApplicationContext());sessionMaps=maps;prefs.edit().putString("last_lobby_name",s.lobbyName).apply();busy=false;connectionLost=false;lastContact=LanLobbyTransport.now();showSession();schedule();});
             }catch(IOException|RuntimeException error){
                 if(opened!=null)opened.close();failedOpen(g,"Couldn't create lobby: "+error.getMessage());
             }
@@ -231,6 +242,7 @@ final class LauncherLobbyUi implements AutoCloseable {
         });
     }
     private void failedOpen(int g,String error){
+        RecordingLog.append(dataRoot,"lobby_open_failed",error);
         ui.post(()->{if(closed||g!=generation)return;busy=false;msg(error);});
     }
     private void showSession(){
@@ -250,7 +262,9 @@ final class LauncherLobbyUi implements AutoCloseable {
         body.addView(panes,new LinearLayout.LayoutParams(-1,0,1));
         if(snapshot.secondsToNext>=0||!snapshot.round.isEmpty()){
             MatchWorkshop.Entry entry=snapshot.entry();
+            label(summary,snapshot.secondsToNext>=0?"UP NEXT":snapshot.hostBack?"FINISHED MATCH":"CURRENT MATCH");
             summary.addView(text(WorkshopMapCatalog.label(sessionMaps,entry.map)+" · "+entry.preset.name,14,HaloTheme.TEXT,true));
+            if(entry.coop())label(summary,entry.description());
             if(snapshot.plan.playlist)label(summary,snapshot.plan.title+" · Entry "+(snapshot.entryIndex()+1)+" of "+snapshot.plan.entries.size());
             label(summary,snapshot.members.size()+" players · "+snapshot.allocation().bots()+" bots");
             if(!entry.preset.overrides.isEmpty())summary.addView(button("VIEW CUSTOM RULES",()->viewRules(entry.preset)));
@@ -312,7 +326,7 @@ final class LauncherLobbyUi implements AutoCloseable {
                 MatchWorkshop.Entry e=snapshot.entry();
                 List<WorkshopMapCatalog.MapItem> maps=sessionMaps;
                 addGuestMap(summary,e,"");
-                label(summary,e.preset.name+" · "+e.bots.description());
+                label(summary,e.preset.name+" · "+e.description());
                 label(summary,"Killstreak rewards "+(e.killstreak?"On":"Off"));
                 if(p.shuffle&&snapshot.nextIndex<0)label(summary,"The host draws the first match at Start.");
                 if(!e.preset.overrides.isEmpty())summary.addView(button("VIEW CUSTOM RULES",()->viewRules(e.preset)));
@@ -333,11 +347,11 @@ final class LauncherLobbyUi implements AutoCloseable {
         WorkshopMapCatalog.MapItem map=null;
         for(WorkshopMapCatalog.MapItem item:sessionMaps)if(item.id.equals(entry.map)){map=item;break;}
         if(map==null&&!entry.map.startsWith("ce:"))map=new WorkshopMapCatalog.MapItem(entry.map,entry.map,
-            new File(new File(dataRoot,"maps"),entry.map+".map"),null);
+            new File(new File(dataRoot,"maps"),(entry.coop()?entry.map.substring(9):entry.map)+".map"),null);
         if(map!=null)WorkshopPictures.show(picture,map);
         LinearLayout caption=col();caption.setPadding(dp(6),0,0,0);
         caption.addView(text(prefix+WorkshopMapCatalog.label(sessionMaps,entry.map),12,HaloTheme.TEXT,true));
-        label(caption,entry.preset.name+" · "+entry.bots.description());
+        label(caption,entry.preset.name+" · "+entry.description());
         card.addView(caption,new LinearLayout.LayoutParams(0,-2,1));target.addView(card);
     }
     private void refreshRoster(boolean editable){
@@ -349,7 +363,7 @@ final class LauncherLobbyUi implements AutoCloseable {
         if(snapshot.teams()){
             teamRows(roster,LobbyModel.RED,"RED TEAM",0xffe78c8c,bots.red,assignPlayers);
             teamRows(roster,LobbyModel.BLUE,"BLUE TEAM",0xff8dbfff,bots.blue,assignPlayers);
-        }else teamRows(roster,LobbyModel.NO_TEAM,"FREE-FOR-ALL",HaloTheme.FOCUS_TEXT,bots.ffa,false);
+        }else teamRows(roster,LobbyModel.NO_TEAM,snapshot.entry()!=null&&snapshot.entry().coop()?"CAMPAIGN TEAM":"FREE-FOR-ALL",HaloTheme.FOCUS_TEXT,bots.ffa,false);
         if(!bots.warning.isEmpty())label(roster,bots.warning);
         if(!editable)return;
         if(host!=null&&snapshot.versus())
@@ -661,6 +675,17 @@ final class LauncherLobbyUi implements AutoCloseable {
     }
     boolean active(){return snapshot!=null||busy;}
     boolean hasSession(){return snapshot!=null;}
+    boolean nativeGameActive(){return inGame&&snapshot!=null;}
+    boolean detachForGame(){
+        if(closed||!inGame||snapshot==null)return false;
+        LobbySessionService.Session saved=new LobbySessionService.Session(host,guest,snapshot,
+            launchedRound,mapServer,updateServer,sessionMaps);
+        if(!LobbySessionService.keep(saved))return false;
+        closed=true;generation++;ui.removeCallbacks(tick);keepAwake(false);
+        host=null;guest=null;snapshot=null;mapServer=null;updateServer=null;
+        work.shutdownNow();maps.shutdownNow();
+        return true;
+    }
     boolean preparingMaps(){return checkingHost||!checkingRound.isEmpty()||mapOperations.get()>0;}
     @Override public void close(){if(closed)return;closed=true;leave(false,"");work.shutdownNow();maps.shutdownNow();}
 }

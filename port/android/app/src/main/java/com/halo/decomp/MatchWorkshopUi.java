@@ -21,6 +21,7 @@ final class MatchWorkshopUi {
     private final File store;
     private final LinearLayout body;
     private final List<WorkshopMapCatalog.MapItem> maps;
+    private final List<WorkshopMapCatalog.MapItem> campaignMaps;
     private MatchWorkshop.Library library;
     private final boolean embedded;
     private final Consumer<MatchWorkshop.Library> onSaved;
@@ -58,7 +59,7 @@ final class MatchWorkshopUi {
         }
         library=inbox.library();
         this.embedded=embedded;this.onSaved=onSaved;
-        maps=WorkshopMapCatalog.installed(root);body=column();
+        maps=WorkshopMapCatalog.installed(root);campaignMaps=WorkshopMapCatalog.campaign(root);body=column();
     }
     private int dp(int value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
     private LinearLayout column(){LinearLayout l=new LinearLayout(activity);l.setOrientation(LinearLayout.VERTICAL);return l;}
@@ -98,7 +99,7 @@ final class MatchWorkshopUi {
         });
     }
     private String mapName(String id){return WorkshopMapCatalog.label(maps,id);}
-    private WorkshopMapCatalog.MapItem findMap(String id){for(WorkshopMapCatalog.MapItem m:maps)if(m.id.equals(id))return m;return null;}
+    private WorkshopMapCatalog.MapItem findMap(String id){for(List<WorkshopMapCatalog.MapItem> pool:Arrays.asList(maps,campaignMaps))for(WorkshopMapCatalog.MapItem m:pool)if(m.id.equals(id))return m;return null;}
     private View picture(String id,int width,int height){
         WorkshopMapCatalog.MapItem map=findMap(id);
         FrameLayout frame=new FrameLayout(activity);
@@ -118,6 +119,9 @@ final class MatchWorkshopUi {
         return frame;
     }
     private void carousel(LinearLayout p,String current,Consumer<String> select){
+        carousel(p,current,select,maps);
+    }
+    private void carousel(LinearLayout p,String current,Consumer<String> select,List<WorkshopMapCatalog.MapItem> maps){
         if(maps.isEmpty()){label(p,"No installed multiplayer maps. Use Tools / Check My Maps.");return;}
         int at=-1;for(int i=0;i<maps.size();i++)if(maps.get(i).id.equals(current)){at=i;break;}
         final int index=at;
@@ -157,10 +161,19 @@ final class MatchWorkshopUi {
         choose("GAME MODE",names,chosen,i->choose.accept(list.get(i)));
     }
     private void entryFields(LinearLayout p,MatchWorkshop.Entry e,Consumer<MatchWorkshop.Entry> change,Runnable editRules){
+        if(e.coop()){
+            label(p,"CAMPAIGN CO-OP · Original mission sequence");
+            carousel(p,e.map,id->change.accept(new MatchWorkshop.Entry(id,e.preset,e.bots,false)),campaignMaps);
+            action(p,"DIFFICULTY: "+MatchWorkshop.CAMPAIGN_DIFFICULTIES[e.bots.difficulty],()->
+                choose("CAMPAIGN DIFFICULTY",MatchWorkshop.CAMPAIGN_DIFFICULTIES,e.bots.difficulty,
+                    i->change.accept(new MatchWorkshop.Entry(e.map,e.preset,MatchWorkshop.Bots.ffa(0,i),false))));
+            label(p,"Host now; friends can join on the same hotspot. Existing campaign saves are kept.");
+            return;
+        }
         carousel(p,e.map,id->change.accept(new MatchWorkshop.Entry(id,e.preset,e.bots,e.killstreak)));
         action(p,"MODE: "+e.preset.name,()->pickMode(e.preset,m->change.accept(e.withPreset(m))));
         action(p,"GAME MODE WORKSHOP",editRules);
-        action(p,"BOTS: "+e.bots.description(),()->editBots(e.preset.teams(),e.bots,b->change.accept(new MatchWorkshop.Entry(e.map,e.preset,b,e.killstreak))));
+        action(p,"BOTS: "+e.description(),()->editBots(e.preset.teams(),e.bots,b->change.accept(new MatchWorkshop.Entry(e.map,e.preset,b,e.killstreak))));
         p.addView(check("Killstreak rewards",e.killstreak,b->change.accept(new MatchWorkshop.Entry(e.map,e.preset,e.bots,b))));
     }
     private void plannedRoster(LinearLayout p,MatchWorkshop.Entry e,boolean first){
@@ -184,6 +197,18 @@ final class MatchWorkshopUi {
         LinearLayout left=panel(),right=panel();
         if(!library.playlistMode){
             MatchWorkshop.Entry e=library.quick;
+            if(embedded){
+                Button multiplayer=button("MULTIPLAYER",()->{
+                    if(e.coop()&&!maps.isEmpty()&&save(library.withQuick(new MatchWorkshop.Entry(maps.get(0).id,
+                        MatchWorkshop.Preset.standard("team_slayer"),MatchWorkshop.Bots.balanced(8,2),true))))home();
+                });
+                Button campaign=button("CAMPAIGN CO-OP",()->{
+                    if(campaignMaps.isEmpty()){message("No compatible campaign maps found. Use Tools / Check My Maps.");return;}
+                    if(!e.coop()&&save(library.withQuick(new MatchWorkshop.Entry(campaignMaps.get(0).id,
+                        MatchWorkshop.Preset.standard("coop"),MatchWorkshop.Bots.ffa(0,1),false))))home();
+                });
+                multiplayer.setSelected(!e.coop());campaign.setSelected(e.coop());pair(left,multiplayer,campaign);
+            }
             entryFields(left,e,changed->{if(save(library.withQuick(changed)))home();},
                 ()->ruleEditor(e.preset,chosen->{if(save(library.put(chosen).withQuick(e.withPreset(chosen))))home();},this::home));
             if(!embedded)plannedRoster(right,e,false);
@@ -312,7 +337,7 @@ final class MatchWorkshopUi {
     private View entryRow(MatchWorkshop.Entry e,View handle){
         LinearLayout r=row();if(handle!=null)r.addView(handle);
         r.addView(picture(e.map,48,36));
-        LinearLayout desc=column();desc.addView(text(mapName(e.map),12,HaloTheme.FOCUS_TEXT,true));desc.addView(text(e.preset.name+(e.preset.id.isEmpty()?"":" · r"+e.preset.revision),11,HaloTheme.TEXT,false));desc.addView(text(e.bots.description(),10,HaloTheme.MUTED,false));
+        LinearLayout desc=column();desc.addView(text(mapName(e.map),12,HaloTheme.FOCUS_TEXT,true));desc.addView(text(e.preset.name+(e.preset.id.isEmpty()?"":" · r"+e.preset.revision),11,HaloTheme.TEXT,false));desc.addView(text(e.description(),10,HaloTheme.MUTED,false));
         r.addView(desc,new LinearLayout.LayoutParams(0,-2,1));return r;
     }
     private static final class PlaylistDraft {

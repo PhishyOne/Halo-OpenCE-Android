@@ -1442,3 +1442,15 @@ queues in Bomb Run. Earlier peers latch it as one shot, causing planting and
 defusing to cancel after one tick. Bots also retain the skull when their
 weapon request is NONE. Every phone must use the matching interaction rules;
 the 96-byte Bomb snapshot layout is unchanged.
+
+### Supported co-op placement (version 71)
+
+Protocol 71 accompanies host-owned co-op join and respawn placement. The
+host checks nearby ground, the whole capsule footprint, standing clearance,
+and a clear path on the teammate's level before creating the unit. With no
+valid spot the player waits; there is no raw level-start fallback or generic
+upward teleport search. The initial host still uses the mission's own start.
+This avoids spawning over a cliff or being pushed onto a tunnel roof. The
+collision search is bounded and includes elevators. Every phone must update;
+gameplay packet layouts are unchanged. The Android launcher uses HLP8 for
+campaign plans and rejects older launcher versions explicitly.

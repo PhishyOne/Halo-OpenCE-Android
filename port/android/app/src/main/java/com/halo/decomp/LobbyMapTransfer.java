@@ -53,7 +53,7 @@ final class LobbyMapTransfer {
         File dir=new File(root,custom?"custom_maps":"maps");
         if(Files.isSymbolicLink(dir.toPath())||(dir.exists()&&!dir.isDirectory()))
             throw new IOException("Unsafe map folder");
-        String name=resource(key)?key.substring(9):(custom?key.substring(3):key)+".map";
+        String name=resource(key)?key.substring(9):(custom?key.substring(3):MatchWorkshop.campaignMap(key)?key.substring(9):key)+".map";
         File file=new File(dir,name);
         // CE imports can retain mixed-case filenames. Never create a second alias.
         if(custom&&!Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS))

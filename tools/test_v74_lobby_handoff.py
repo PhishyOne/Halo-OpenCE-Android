@@ -9,6 +9,21 @@ from tools.harness import function
 ROOT = Path(__file__).resolve().parents[1]
 
 class NativeLobbyHandoffTest(unittest.TestCase):
+    def test_actual_scoreboard_continue(self):
+        source=(ROOT/'source/game/game_engine.c').read_text()
+        with tempfile.TemporaryDirectory() as folder:
+            work=Path(folder)
+            (work/'playlist_engine.inc').write_text(function(source,'game_engine_update_non_deterministic'))
+            binary=work/'scoreboard'
+            subprocess.run([os.environ.get('CC','cc'),'-std=gnu99','-Wall','-Wextra','-Werror',
+                '-I'+folder,'-I'+str(ROOT/'port/linux/game'),
+                str(ROOT/'tools/lan/playlist_postgame_test.c'),'-o',str(binary)],check=True)
+            for case in ('host','guest','classic'):
+                with self.subTest(case=case):
+                    run=subprocess.run([str(binary),case],capture_output=True,text=True,
+                        env={**os.environ,'HALO_RATING_PRIVATE_ROOT':folder})
+                    self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+
     def test_handoff(self):
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "lobby"
@@ -17,7 +32,8 @@ class NativeLobbyHandoffTest(unittest.TestCase):
                 str(ROOT / "tools/lan/launcher_lan_test.c"), "-o", str(binary)], check=True)
             for case in ("classic", "host", "guest", "ce", "ffa", "badrows", "badseat",
                          "badmode", "path", "peer", "missing", "timeout", "playlist-host",
-                         "playlist-guest", "playlist-quit", "quick-finish"):
+                         "playlist-guest", "playlist-quit", "quick-finish", "coop-host", "coop-guest",
+                         "coop-map", "coop-bots", "coop-difficulty"):
                 with self.subTest(case=case):
                     receipt = Path(temp) / "lobby-return.txt"
                     receipt.unlink(missing_ok=True)

@@ -98,7 +98,7 @@ public class LauncherActivity extends Activity {
     private LinearLayout dashboardPanel;
     private LanBoardUi socialUi;
     private LauncherLobbyUi lobbyUi;
-    private boolean lobbyGameStarted, lobbyActivityReturned, preparingGame;
+    private boolean lobbyGameStarted, lobbyActivityReturned, lobbyGameLeftLauncher, preparingGame;
     private static final int PLAY_LOBBY_MATCH = 15;
     private Runnable openSocial;
     private LanMapRepair lanMapRepair;
@@ -338,6 +338,7 @@ public class LauncherActivity extends Activity {
                 try {
                     if (lobby) {
                         lobbyActivityReturned = false;
+                        lobbyGameLeftLauncher = false;
                         lobbyGameStarted = true;
                         startActivityForResult(intent, PLAY_LOBBY_MATCH);
                     } else {
@@ -1609,6 +1610,10 @@ public class LauncherActivity extends Activity {
             // The unified lobby owns its update listener across rounds.
             startGame(game);
         });
+        if(lobbyUi.nativeGameActive()){
+            lobbyGameStarted=true;lobbyGameLeftLauncher=true;lobbyActivityReturned=false;
+            homeVisible[0]=false;classicLan[0]=false;lanMode.setChecked(true);
+        }
         backToLobby.setOnClickListener(view -> {
             classicLan[0] = false;
             updateMode.run();
@@ -2447,6 +2452,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onPause() {
         launcherResumed = false;
+        if (lobbyGameStarted) lobbyGameLeftLauncher = true;
         if (titleBackdrop != null) titleBackdrop.pauseTitle();
         if (remoteReelPlayer != null) remoteReelPlayer.close();
         if (livePeerMonitor != null) livePeerMonitor.pause();
@@ -2462,7 +2468,10 @@ public class LauncherActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (lobbyUi != null) { lobbyUi.close(); lobbyUi = null; }
+        if (lobbyUi != null) {
+            if(!lobbyGameStarted||isFinishing()||!lobbyUi.detachForGame())lobbyUi.close();
+            lobbyUi = null;
+        }
         if (titleBackdrop != null) titleBackdrop.pauseTitle();
         if (remoteReelPlayer != null) remoteReelPlayer.close();
         if (socialUi != null) socialUi.close();
@@ -2473,7 +2482,11 @@ public class LauncherActivity extends Activity {
     }
 
     private void resumeLobbyAfterGame() {
-        if (!launcherResumed || !lobbyGameStarted || !lobbyActivityReturned || lobbyUi == null) return;
+        // A native process exit can return focus without its Activity result.
+        // Require a real handoff and a stopped process; the round receipt still
+        // decides whether this was completion or an interruption.
+        if (!launcherResumed || !lobbyGameStarted || lobbyUi == null ||
+                (!lobbyActivityReturned && !lobbyGameLeftLauncher)) return;
         if (gameProcessStatus() == 0) {
             lobbyGameStarted = false;
             // The native game can exit its process before Activity.onDestroy runs.

@@ -19,7 +19,7 @@ final class NativeLobbyMatch {
     static void checkMap(File root,String map) throws IOException {
         MatchWorkshop.checkedMap(map);
         boolean custom=map.startsWith("ce:");
-        String id=custom?map.substring(3):map;
+        String id=custom?map.substring(3):MatchWorkshop.campaignMap(map)?map.substring(9):map;
         File dir=new File(root,custom?"custom_maps":"maps");
         File file=new File(dir,id+".map");
         if(root==null||Files.isSymbolicLink(dir.toPath()))
@@ -37,7 +37,8 @@ final class NativeLobbyMatch {
     static void validateMapFile(File file,String map) throws IOException {
         MatchWorkshop.checkedMap(map);
         boolean custom=map.startsWith("ce:");
-        String id=custom?map.substring(3):map;
+        boolean campaign=MatchWorkshop.campaignMap(map);
+        String id=custom?map.substring(3):campaign?map.substring(9):map;
         if(Files.isSymbolicLink(file.toPath())||
                 !file.isFile()||file.length()<=2048)
             throw new IOException("Missing "+id+". Use Tools to receive or repair the map.");
@@ -49,8 +50,8 @@ final class NativeLobbyMatch {
         String scenario=new String(header,32,end-32,StandardCharsets.US_ASCII);
         java.nio.ByteBuffer bytes=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         if(bytes.getInt(0)!=0x68656164||bytes.getInt(2044)!=0x666f6f74||
-                bytes.getInt(4)!=(custom?609:5)||bytes.getShort(96)!=1||!scenario.equalsIgnoreCase(id))
-            throw new IOException(id+" has an incompatible multiplayer map header.");
+                bytes.getInt(4)!=(custom?609:5)||bytes.getShort(96)!=(campaign?0:1)||!scenario.equalsIgnoreCase(id))
+            throw new IOException(id+" has an incompatible "+(campaign?"campaign":"multiplayer")+" map header.");
     }
 
     private static String shorten(String value,int units) {
@@ -154,7 +155,7 @@ final class NativeLobbyMatch {
         return new String[]{snapshot.plan.playlist?"--launcher-playlist":"--launcher-lan",e.map,e.preset.base,NativeMatchRules.encode(e.preset),
             snapshot.round.replace("-","").substring(0,13),Integer.toString(seat),roster.toString(),
             Integer.toString(review.allocation.bots()),Integer.toString(review.allocation.red),
-            MatchWorkshop.DIFFICULTIES[e.bots.difficulty].toLowerCase(Locale.ROOT),
+            (e.coop()?MatchWorkshop.CAMPAIGN_DIFFICULTIES:MatchWorkshop.DIFFICULTIES)[e.bots.difficulty].toLowerCase(Locale.ROOT),
             hosting?"":peer,Boolean.toString(e.killstreak),Boolean.toString(radio==null||radio),local,bindings.toString()};
     }
 }

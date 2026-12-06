@@ -38,7 +38,8 @@ static boolean network_player_is_valid(struct network_player *p){return p->machi
 static boolean bots_machine_is_bot(int m){return m>=64;}
 static void platform_request_quit(void){quit++;}
 static unsigned long system_milliseconds(void){return now;}
-static int game_engine_running(void){return playing;}
+static int network_coop_active(void){const char *m=getenv("HALO_LOBBY_MODE");return playing&&m&&!strcmp(m,"coop");}
+static int game_engine_running(void){return playing&&!network_coop_active();}
 static int game_engine_in_play(void){return !postgame;}
 static int game_engine_showing_postgame(void){return postgame==2;}
 static int bink_playback_in_progress(void){return movie;}
@@ -70,6 +71,14 @@ static void player_ui_set_game_variant(struct game_variant *v){(void)v;}
 static void player_ui_set_game_variant_options(struct game_variant_options *o){world.variant_options=*o;}
 static void network_game_server_change_game_variant(struct network_game_server *s,struct game_variant *v){(void)s;world.variant=*v;}
 static struct network_game *network_game_get_game(void){return &world;}
+static struct network_game *network_game_server_get_game(struct network_game_server *s){(void)s;return &world;}
+static int coop_chosen,coop_difficulty;
+boolean ui_widget_port_cooperative_level_choose(const char *path,short difficulty){
+    assert(!strcmp(path,"levels\\a10\\a10"));coop_chosen++;coop_difficulty=difficulty;
+    strcpy(world.map.name,path);memset(&world.variant,0,sizeof(world.variant));
+    return !missing;
+}
+void ui_widget_port_cooperative_settings_apply(void){}
 static short network_game_client_get_local_machine_index(void){return (short)local_machine;}
 static unsigned long network_game_server_machine_address(long m){return m==8?0xc0a82b03:(m==9?0xc0a82b04:0);}
 static void network_game_client_add_player(struct network_game_client *c,int n){(void)c;(void)n;added++;}
@@ -88,7 +97,8 @@ static void add_seat(int slot,int machine,int seat){
 }
 int main(int argc,char **argv){
     const char *test=argv[1];int playlist=!strncmp(test,"playlist",8);
-    int i,guest=!strcmp(test,"guest")||!strcmp(test,"playlist-guest"),ffa=!strcmp(test,"ffa");
+    int cooperative=!strncmp(test,"coop",4);
+    int i,guest=!strcmp(test,"guest")||!strcmp(test,"playlist-guest")||!strcmp(test,"coop-guest"),ffa=!strcmp(test,"ffa");
     wchar_t own[32]={0};
     assert(argc==2);
     for(i=0;i<128;i++){world.machines[i].machine_index=-1;world.players[i].machine_index=-1;}
@@ -103,13 +113,20 @@ int main(int argc,char **argv){
     setenv("HALO_LOBBY_SEAT",guest?"1":"0",1);setenv("HALO_LOBBY_PEER",guest?"192.168.43.1":"",1);
     setenv("HALO_LOBBY_BINDINGS",guest?"":"00000000c0a82b03",1);
     setenv("HALO_LOBBY_BOTS","3",1);setenv("HALO_LOBBY_RED",ffa?"0":"2",1);
+    if(cooperative){
+        setenv("HALO_LOBBY_MAP",!strcmp(test,"coop-map")?"bloodgulch":"campaign:a10",1);
+        setenv("HALO_LOBBY_MODE","coop",1);setenv("HALO_LOBBY_ROSTER","2110041,2070042",1);
+        setenv("HALO_LOBBY_BOTS",!strcmp(test,"coop-bots")?"1":"0",1);setenv("HALO_LOBBY_RED","0",1);
+        setenv("HALO_BOT_SKILL",!strcmp(test,"coop-difficulty")?"recruit":"legendary",1);
+    }
     if(!strcmp(test,"badrows"))setenv("HALO_LOBBY_ROSTER","0110041,",1);
     if(!strcmp(test,"badseat"))setenv("HALO_LOBBY_SEAT","16",1);
     if(!strcmp(test,"badmode"))setenv("HALO_LOBBY_RULES","invalid",1);
     if(!strcmp(test,"peer")){setenv("HALO_LOBBY_SEAT","1",1);setenv("HALO_LOBBY_PEER","8.8.8.8",1);}
     missing=!strcmp(test,"missing");movie=1;
     launcher_lan_update(0);launcher_lan_update(1);launcher_lan_update(1);
-    if(missing||!strncmp(test,"bad",3)||!strcmp(test,"path")||!strcmp(test,"peer")){
+    if(missing||!strncmp(test,"bad",3)||!strcmp(test,"path")||!strcmp(test,"peer")||
+        !strcmp(test,"coop-map")||!strcmp(test,"coop-bots")||!strcmp(test,"coop-difficulty")){
         assert(quit==1&&!client.active&&!starts);return 0;
     }
     assert(client.active&&!quit&&launcher_lan_machine_name(own)&&own[14]==(guest?'1':'0'));
@@ -118,6 +135,8 @@ int main(int argc,char **argv){
     if(guest){
         assert(!server.active&&joined==1&&!starts);launcher_lan_update(1);launcher_lan_update(1);
         assert(joined==2&&added==1);
+        if(cooperative){playing=1;launcher_lan_update(0);now=200000;launcher_lan_update(0);
+            assert(launcher_lan.played&&!quit&&!coop_chosen);launcher_lan_update(1);assert(quit==1);}
         if(playlist){
             playing=1;postgame=2;launcher_lan_update(0);now+=7999;launcher_lan_update(0);
             assert(!resets&&!quit);now++;launcher_lan_update(0);assert(!resets&&quit==1);
@@ -129,6 +148,16 @@ int main(int argc,char **argv){
     {struct network_player stranger={0};stranger.machine_index=7;world.machines[7].machine_index=7;
      launcher_lan_tag(world.machines[7].name,1);assert(!launcher_lan_admit(&world,&stranger));}
     add_seat(6,8,1);add_seat(3,0,0);
+    if(cooperative){
+        assert(coop_chosen==1&&coop_difficulty==3&&launcher_lan_countdown_allowed(&world));
+        launcher_lan_update(1);assert(starts==1);
+        playing=1;launcher_lan_update(0);now=200000;launcher_lan_update(0);
+        assert(launcher_lan.played&&!quit&&!game_engine_running()&&network_coop_active());
+        assert(launcher_lan_countdown_allowed(&world));
+        {struct network_player stranger={0};stranger.machine_index=7;world.machines[7].machine_index=7;
+            launcher_lan_tag(world.machines[7].name,1);assert(!launcher_lan_admit(&world,&stranger));}
+        launcher_lan_update(1);assert(quit==1);return 0;
+    }
     assert(!launcher_lan_countdown_allowed(&world)&&!starts);
     assert(world.players[6].name[0]=='B'&&world.players[6].primary_color_index==7);
     {struct network_player duplicate=world.players[6];assert(!launcher_lan_admit(&world,&duplicate));}

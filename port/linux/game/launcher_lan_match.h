@@ -8,8 +8,8 @@ struct launcher_seat {
     unsigned long address;
 };
 static struct {
-    boolean active, configured, played, completed, declined;
-    int local, count, bots, red;
+    boolean active, configured, played, completed, declined, cooperative;
+    int local, count, bots, red, difficulty;
     unsigned long peer;
     char round[LAUNCHER_ROUND_CHARS+1], path[128];
     struct launcher_seat seats[LAUNCHER_LAN_SEATS];
@@ -19,6 +19,9 @@ static struct {
 
 void platform_request_quit(void);
 boolean network_game_client_join_launcher_game(wchar_t const *name, unsigned long address);
+boolean ui_widget_port_cooperative_level_choose(char const *map_name, short difficulty);
+void ui_widget_port_cooperative_settings_apply(void);
+struct network_game *network_game_server_get_game(struct network_game_server *server);
 
 static int launcher_hex(char c)
 {
@@ -47,6 +50,13 @@ static boolean launcher_map_path(char const *map, char *path, size_t capacity)
     };
     size_t i;
     if (!map) return FALSE;
+    if (!strncmp(map,"campaign:",9)) {
+        static char const *const campaign[]={"a10","a30","a50","b30","b40","c10","c20","c40","d20","d40"};
+        for(i=0;i<NUMBEROF(campaign);i++)
+            if(!strcmp(map+9,campaign[i]))
+                return snprintf(path,capacity,"levels\\%s\\%s",map+9,map+9)<(int)capacity;
+        return FALSE;
+    }
     if (!strncmp(map, "ce:", 3)) {
         char const *name = map+3;
         size_t len = strlen(name);
@@ -72,6 +82,7 @@ static boolean launcher_map_path(char const *map, char *path, size_t capacity)
 static boolean launcher_map_playable(char const *path)
 {
     char build[32];
+    if(launcher_lan.cooperative)return cache_files_map_present(path,0);
     /* CE maps are validated during local conversion and carry no Xbox build string. */
     return cache_files_map_present(path, 0) && cache_files_map_plays_multiplayer(path, build) &&
         (build[0] || !strncmp(path, "custom_maps\\", 12));
@@ -158,7 +169,15 @@ static boolean launcher_lan_decode(void)
             (a==192 && b==168))) return FALSE;
         launcher_lan.peer=(a<<24)|(b<<16)|(c<<8)|d;
     }
-    if (!launcher_match_preset_build(mode,&launcher_lan.variant,&launcher_lan.options) ||
+    launcher_lan.cooperative=!strcmp(mode,"coop");
+    if(launcher_lan.cooperative!=(strncmp(getenv("HALO_LOBBY_MAP"),"campaign:",9)==0))return FALSE;
+    if(launcher_lan.cooperative) {
+        static char const *const names[]={"easy","normal","heroic","legendary"};
+        char const *difficulty=getenv("HALO_BOT_SKILL"), *rules=getenv("HALO_LOBBY_RULES");
+        for(i=0;i<4&&(!difficulty||strcmp(names[i],difficulty));i++){}
+        if(i==4||bots||red||(rules&&*rules))return FALSE;
+        launcher_lan.difficulty=i;
+    } else if (!launcher_match_preset_build(mode,&launcher_lan.variant,&launcher_lan.options) ||
         !launcher_match_rules_apply(getenv("HALO_LOBBY_RULES"),mode,&launcher_lan.variant,&launcher_lan.options))
         return FALSE;
     while (*rows) {
@@ -172,7 +191,7 @@ static boolean launcher_lan_decode(void)
         rows=end+1;
         if (!*rows) return FALSE;
     }
-    if (local>=launcher_lan.count || launcher_lan.count+bots<2) return FALSE;
+    if (local>=launcher_lan.count || (!launcher_lan.cooperative&&launcher_lan.count+bots<2)) return FALSE;
     if (!bindings || strlen(bindings)!=(local?0u:(size_t)launcher_lan.count*8u)) return FALSE;
     for (i=0; !local && i<launcher_lan.count; i++) {
         int j;
@@ -244,6 +263,8 @@ boolean launcher_lan_countdown_allowed(struct network_game *game)
     unsigned int seats=0;
     int i,bots=0,red=0;
     if (!launcher_lan.active || launcher_lan.local!=0) return TRUE;
+    /* The campaign's original mission sequence owns every later countdown. */
+    if (launcher_lan.cooperative && launcher_lan.played) return TRUE;
     if (!launcher_lan.configured || launcher_lan.played || strcmp(game->map.name,launcher_lan.path) ||
         memcmp(&game->variant,&launcher_lan.variant,sizeof(game->variant)) ||
         memcmp(&game->variant_options,&launcher_lan.options,sizeof(game->variant_options))) return FALSE;
@@ -289,6 +310,16 @@ static void launcher_lan_return(char const *reason)
     platform_request_quit();
 }
 
+boolean launcher_lan_continue_next(void)
+{
+    char const *playlist=getenv("HALO_LOBBY_PLAYLIST");
+    if (!launcher_lan.active || !launcher_lan.played || !playlist || strcmp(playlist,"1"))
+        return FALSE;
+    launcher_lan.completed=TRUE;
+    launcher_lan_return("Match complete.");
+    return TRUE;
+}
+
 static void launcher_lan_update(boolean menu)
 {
     enum { unused, wait_menu, wait_client, wait_match, finished };
@@ -310,14 +341,14 @@ static void launcher_lan_update(boolean menu)
         state=wait_menu;began=system_milliseconds();
     }
     now=system_milliseconds();
-    if (state>=wait_client && !menu && game_engine_running()) {
+    if (state>=wait_client && !menu && (game_engine_running() || network_coop_active())) {
         if (!launcher_lan.played && !launcher_lan.local) launcher_publish_active();
         launcher_lan.played=TRUE;
-        if (!game_engine_in_play()) launcher_lan.completed=TRUE;
+        if (!launcher_lan.cooperative && !game_engine_in_play()) launcher_lan.completed=TRUE;
     }
     if (launcher_lan.played) {
         if (menu) {
-            state=finished;launcher_lan_return(launcher_lan.completed?"Match complete.":"Left before the match ended.");
+            state=finished;launcher_lan_return(launcher_lan.cooperative?"Returned from campaign.":launcher_lan.completed?"Match complete.":"Left before the match ended.");
         } else if (playlist && game_engine_showing_postgame()) {
             /* Return every peer directly to the launcher. Resetting the
              * native pregame can count down into the old map before the
@@ -385,10 +416,20 @@ static void launcher_lan_update(boolean menu)
     }
     if (network_game_client_get_state(client,NULL)!=2) return;
     if (!launcher_lan.local && !launcher_lan.configured && network_game_server_port_bots_adjustable(server)) {
-        network_game_server_change_map_name(server,launcher_lan.path);
-        player_ui_set_game_variant(&launcher_lan.variant);
-        player_ui_set_game_variant_options(&launcher_lan.options);
-        network_game_server_change_game_variant(server,&launcher_lan.variant);
+        if(launcher_lan.cooperative) {
+            if(!ui_widget_port_cooperative_level_choose(launcher_lan.path,(short)launcher_lan.difficulty)) {
+                state=finished;launcher_lan_return("Halo could not open the selected campaign mission.");return;
+            }
+            ui_widget_port_cooperative_settings_apply();
+            game=network_game_server_get_game(server);
+            memcpy(&launcher_lan.variant,&game->variant,sizeof(launcher_lan.variant));
+            memcpy(&launcher_lan.options,&game->variant_options,sizeof(launcher_lan.options));
+        } else {
+            network_game_server_change_map_name(server,launcher_lan.path);
+            player_ui_set_game_variant(&launcher_lan.variant);
+            player_ui_set_game_variant_options(&launcher_lan.options);
+            network_game_server_change_game_variant(server,&launcher_lan.variant);
+        }
         launcher_lan.configured=TRUE;state=wait_match;
     }
     game=network_game_get_game();local_machine=network_game_client_get_local_machine_index();

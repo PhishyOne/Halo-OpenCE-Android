@@ -118,6 +118,18 @@ public final class LobbyMapTransferTest {
                 reject(()->LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false),"conflict overwritten");
                 check(Files.readAllBytes(client.resolve("maps/hangemhigh.map"))[2303]==17,"conflicting file lost");
             }
+            byte[] campaign=map("a10",false,4096,false);
+            ByteBuffer.wrap(campaign).order(ByteOrder.LITTLE_ENDIAN).putShort(96,(short)0);
+            Files.write(host.resolve("maps/a10.map"),campaign);
+            MatchWorkshop.Entry mission=new MatchWorkshop.Entry("campaign:a10",MatchWorkshop.Preset.standard("coop"),MatchWorkshop.Bots.ffa(0,1),false);
+            LobbyModel.Plan coop=new LobbyModel.Plan("Campaign",false,false,false,List.of(mission));
+            List<LobbyMapTransfer.Source> chapter=LobbyMapTransfer.catalog(host.toFile(),coop,s->{},()->false);
+            check(chapter.size()==1&&chapter.get(0).file.getName().equals("a10.map"),"campaign catalog selects the original file");
+            try(Peer peer=new Peer(chapter)){
+                LobbyMapTransfer.prepare(client.toFile(),coop,peer.connect(),s->{},()->false);
+                check(Arrays.equals(campaign,Files.readAllBytes(client.resolve("maps/a10.map"))),"campaign transferred through real TCP");
+                check(!Files.exists(client.resolve("maps/campaign:a10.map")),"campaign key leaked into filename");
+            }
             reject(()->new LobbyMapTransfer.Offer("../../save",2050,new byte[32]),"path traversal allowed");
             reject(()->new LobbyMapTransfer.Offer("resource:save.map",16,new byte[32]),"arbitrary resource allowed");
             Files.delete(host.resolve("custom_maps/bitmaps.map"));

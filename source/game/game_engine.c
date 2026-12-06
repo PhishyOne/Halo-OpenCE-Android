@@ -5417,6 +5417,10 @@ void game_engine_update_non_deterministic(
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) ||
 				touch_postgame_pressed(_gamepad_analog_button_a))
 			{
+#ifdef HALO_ANDROID
+                /* port: Continue consumes the launcher round, never the old native map. */
+                if (launcher_lan_continue_next()) break;
+#endif
 				if (global_network_game_server_get())
 				network_game_server_reset_to_pregame(
 					global_network_game_server_get());
