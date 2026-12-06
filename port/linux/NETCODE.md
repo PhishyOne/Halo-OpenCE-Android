@@ -1434,3 +1434,11 @@ directly to the launcher after eight seconds; the launcher retains ownership of
 round order and its five-second intermission, rather than resetting native pregame
 into the previous map. Stock repair IDs 0–10 are unchanged; the remaining stock
 multiplayer maps are appended to the bounded repair catalog.
+
+### Continuous Bomb Run Action (version 70)
+
+Protocol 70 preserves held Action through the local and distributed input
+queues in Bomb Run. Earlier peers latch it as one shot, causing planting and
+defusing to cancel after one tick. Bots also retain the skull when their
+weapon request is NONE. Every phone must use the matching interaction rules;
+the 96-byte Bomb snapshot layout is unchanged.
