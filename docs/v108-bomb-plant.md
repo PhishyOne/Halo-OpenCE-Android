@@ -19,8 +19,10 @@ request for another weapon still cancels.
 
 The real-engine bot completed all 150 ticks, exposing existing assertions
 against deleting objective weapons during a game. Both deletion checks now
-allow only the skull owned by Bomb Run. Ordinary Oddball and CTF objectives
-retain their protection. The opening-carrier diagnostic also casts its slot
+allow the owned skull and an already-marked retiring skull. Deletion marks
+the header first; the later weapon callback can complete after ownership is
+cleared. An unowned live skull, ordinary Oddball and CTF objectives retain
+their protection. A two-phase deletion regression covers the deferred callback. The opening-carrier diagnostic also casts its slot
 to long so the large cseries enum cannot misalign its variadic arguments.
 
 Diagnostics record eligibility transitions, start tick, progress each second
@@ -36,7 +38,7 @@ and its existing signing key; update in place, never uninstall.
 
 ## Validation
 
-- Real Bomb module harness: 14,435 checks, both teams/sites, human/bot,
+- Real Bomb module harness: 14,447 checks, both teams/sites, human/bot,
   release/movement/selection, death at tick 149, recovery and false-callout checks.
 - Actual queue helper: 180 held ticks in each mode, release/repress, companion
   bit and unrelated buttons. Restoring the one-shot rule makes this test fail.
@@ -45,4 +47,25 @@ and its existing signing key; update in place, never uninstall.
 - The initial real-engine run failed all five new scenarios and retained its
   diagnostic logs in Actions run 47666314459. It reproduced the human hold
   failure and the bot's post-plant deletion assertions.
-- Final platform/package checks and phone/LAN acceptance are pending.
+- The final source `45dc2822ee99523a2191893b6410aee63e957224` passes the
+  real-engine A/B, release/restart, leave-site and autonomous planting cases,
+  without deletion assertions. Start and completion ticks prove 150 counted
+  ticks per plant; release discards 90 ticks before a fresh attempt.
+- [Passing native logs](evidence/v108-bomb-native-passed.md) and
+  [original failure](evidence/v108-bomb-original-failure.md) preserve the evidence
+  beyond Actions artifact expiry.
+- Final Actions run 47669482784 passed Android, Linux, Windows and web.
+  Focused Bomb startup/plant checks: 11 passed. Main Linux suite: 1,842 passed,
+  13 skipped, seven subtests; dedicated-server checks: two passed, 18 skipped;
+  controller/HUD checks: 30 passed. Two-peer/16-bot insertion passed; the
+  separate spectator case was skipped.
+- Signed APK: versionCode 108 / test 108, 41,940,797 bytes, SHA-256
+  `dbabf89b838db2f699c4b4bf0348efde48988399be6857a7d7e82fa4b494e569`.
+  Package/signing identity match the installed experimental line. APK v2
+  signature/content integrity, ZIP CRCs, AArch64 guest image, 32-bit guest
+  address bounds, expected diagnostics, fonts and all seven resource-mapped
+  Bomb WAVs were independently verified. The arm64_32 guest is packaged as
+  an ELF64 AArch64 image; its data/pointer ABI remains ILP32.
+- Phone touch/rendering, complete autonomous bot travel and physical group
+  hotspot acceptance remain pending. The authored fixture proves planting
+  behavior, not retail map/asset fidelity.
