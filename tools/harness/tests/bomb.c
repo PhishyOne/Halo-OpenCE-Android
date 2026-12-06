@@ -100,7 +100,13 @@ static int marker[3];
 struct object_datum {long definition_index;};
 struct object_placement_data {real_point3d position;short owner_team_index;};
 static struct object_datum skull;
+struct object_header_datum {unsigned long flags;};
+static struct object_header_datum skull_header;
+#define _object_header_being_deleted_bit 3
 static long skull_index;
+static struct object_header_datum *object_header_get(long i) {
+    assert(i!=NONE&&i==skull_index);return &skull_header;
+}
 static int skull_missing,skull_creation_failed;
 static long get_ball_definition_index(void){return skull_missing?NONE:77;}
 static struct object_datum *object_try_and_get_and_verify_type(long i,long mask) {
@@ -213,7 +219,7 @@ static void setup(int number) {
     memset(audio,0,sizeof(audio));
     memset(player_ids,0xff,sizeof(player_ids));memset(unit_ids,0xff,sizeof(unit_ids));
     patrol_calls=patrol_missing=0;routes_bad=0;skull_index=NONE;skull_missing=skull_creation_failed=0;
-    next_random=NONE;random_calls=0;
+    next_random=NONE;random_calls=0;skull_header.flags=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_bomb;
     map.netgame_equipment.count=0;
     flags[1].position.x=20.0f;map.netgame_flags.count=2;map.netgame_flags.address=flags;
@@ -278,6 +284,21 @@ static void test_unchanged_weapon_request(void) {
         }
         CHECK(state.phase==BOMB_PLANTED && state.planted_site==site && audio[0]==1);
     }
+}
+static void test_deferred_skull_deletion(void) {
+    long owned;
+    setup(0);begin();owned=bomb_object;
+    CHECK(bomb_can_delete_skull(owned));
+    skull_header.flags=FLAG(_object_header_being_deleted_bit);
+    bomb_object=NONE; /* remove_bomb clears its handle before the later callback */
+    CHECK(bomb_can_delete_skull(owned));
+    skull_header.flags=0;
+    CHECK(!bomb_can_delete_skull(owned)); /* an unowned live skull remains protected */
+    skull_header.flags=FLAG(_object_header_being_deleted_bit);mode=0;
+    CHECK(!bomb_can_delete_skull(owned)); /* no change to ordinary Oddball */
+    mode=_game_mode_bomb;skull_header.flags=0;bomb_object=owned;
+    CHECK(!bomb_can_delete_skull(NONE));
+    remove_bomb();CHECK(skull_index==NONE);
 }
 static void kill_side(int side) {
     int i;for(i=0;i<4;i++)if(players[i].team_index==side)units[i].object.damage_flags|=FLAG(_object_dead_bit);
@@ -665,7 +686,7 @@ static void test_opening_carrier_pool(void) {
 int main(void) {
     test_opening_carrier_pool();
     test_physical_bomb_and_carrier_death();
-    test_unchanged_weapon_request();
+    test_deferred_skull_deletion();test_unchanged_weapon_request();
     test_patrols();test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;
 }

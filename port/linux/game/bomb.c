@@ -116,7 +116,13 @@ boolean bomb_weapon_is_bomb(long index)
 }
 boolean bomb_can_delete_skull(long index)
 {
-    return index==bomb_object && bomb_weapon_is_bomb(index);
+    struct object_header_datum *header;
+    if(!bomb_weapon_is_bomb(index))return FALSE;
+    /* object_delete marks the header now; weapon_delete runs later, after
+     * remove_bomb has cleared/replaced the active handle. Only an owned
+     * skull can enter that deletion path; its marked header completes it. */
+    header=object_header_get(index);
+    return index==bomb_object || TEST_FLAG(header->flags,_object_header_being_deleted_bit);
 }
 static void remove_bomb(void)
 {
