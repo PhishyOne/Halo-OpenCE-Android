@@ -82,7 +82,6 @@ static boolean launcher_map_path(char const *map, char *path, size_t capacity)
 static boolean launcher_map_playable(char const *path)
 {
     char build[32];
-    if(launcher_lan.cooperative)return cache_files_map_present(path,0);
     /* CE maps are validated during local conversion and carry no Xbox build string. */
     return cache_files_map_present(path, 0) && cache_files_map_plays_multiplayer(path, build) &&
         (build[0] || !strncmp(path, "custom_maps\\", 12));
@@ -370,7 +369,8 @@ static void launcher_lan_update(boolean menu)
         struct player_profile profile;
         if (bink_playback_in_progress()) {bink_playback_stop();return;}
         if (!ui_main_menu_music_active()) return;
-        if (network_game_is_active() || !launcher_map_playable(launcher_lan.path)) {
+        if (network_game_is_active() || (launcher_lan.cooperative ?
+            !cache_files_map_present(launcher_lan.path,0) : !launcher_map_playable(launcher_lan.path))) {
             state=finished;launcher_lan_return("Halo could not open the selected multiplayer map.");return;
         }
         profile_index=player_ui_get_player1_last_used_profile_index();
