@@ -57,6 +57,9 @@ Called from the main loop every frame (main.c).
 
 #include "cseries.h"
 #include "game_modes.h"
+#include "bomb.h"
+#include "bomb_policy.h"
+#include "bots.h"
 #include "main/main.h"
 #include "bink/bink_playback.h"
 #include "interface/player_ui.h"
@@ -1144,6 +1147,54 @@ static void network_test_probe_answer(
 	}
 }
 
+/* Asset-free Bomb acceptance: arrange the carrier at a real site, then use
+ * raw controller X through player_control and the ordinary game tick. Never
+ * write planting progress, inventory selection or the planted state. */
+static void network_test_bomb_interaction(void)
+{
+    char const *fixture=config_string("debug.test_input");
+    struct distributed_bomb_state bomb;
+    struct data_iterator it;
+    struct player_datum *p;
+    static long placed_round=NONE,placed_tick;
+    boolean bot;
+    int site;
+    if(strncmp(fixture,"bomb-plant-",11) || !bomb_enabled())return;
+    bot=!strcmp(fixture,"bomb-plant-bot");
+    if(bomb_write_network_state((byte*)&bomb,sizeof(bomb))!=sizeof(bomb))return;
+    if(bot && bomb.phase==BOMB_WAITING) {
+        data_iterator_new(&it,player_data);
+        while((p=(struct player_datum*)data_iterator_next(&it))!=NULL)
+            p->team_index=bots_machine_is_bot(p->network_player_data.machine_index)?0:1;
+    }
+    if(bomb.phase!=BOMB_ACTIVE || bomb.carrier_slot<0) {
+        test_input_press(0);return;
+    }
+    data_iterator_new(&it,player_data);
+    while((p=(struct player_datum*)data_iterator_next(&it))!=NULL)
+        if(DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index)==bomb.carrier_slot)break;
+    if(!p||p->unit_index==NONE)return;
+    if(placed_round!=bomb.round_index) {
+        real_point3d point;
+        site=strstr(fixture,"-b")&&!bot?1:0;
+        point.x=bomb.sites[site][0];point.y=bomb.sites[site][1];point.z=bomb.sites[site][2];
+        if(bot && !bomb_bot_goal(it.datum_index,&point))return;
+        object_set_position(p->unit_index,&point,NULL,NULL);
+        placed_round=bomb.round_index;placed_tick=game_time_get();
+        platform_log("network test: bomb fixture %s carrier %d at %.2f %.2f %.2f tick %ld",
+            fixture,bomb.carrier_slot,point.x,point.y,point.z,placed_tick);
+    }
+    /* Bot fixture supplies no X; its real AI and bomb_player_action decide. */
+    if(bot)return;
+    test_input_press(1UL<<HALO_CHAT_PAD_X);
+    if(strstr(fixture,"release") && game_time_get()-placed_tick>=3*30 &&
+       game_time_get()-placed_tick<4*30)test_input_press(0);
+    if(strstr(fixture,"leave") && game_time_get()-placed_tick==3*30) {
+        real_point3d point=object_get(p->unit_index)->object.position;
+        point.x+=5;object_set_position(p->unit_index,&point,NULL,NULL);
+    }
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -1154,6 +1205,7 @@ void network_test_update(
 		network_test_read_settings();
 	if (network_test.mode == _network_test_off)
 		return;
+	if(game_in_progress() && !main_menu_loaded)network_test_bomb_interaction();
 	/* Asset-free native tests boot a StageKit solo chamber instead of a
 	retail title map. Only this debug host/join path treats it as the shell;
 	the real multiplayer map and network state still load normally. */

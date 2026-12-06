@@ -256,6 +256,28 @@ static void plant(void) {
     for(i=0;i<BOMB_PLANT_TICKS;i++)next_tick(index,1);
     CHECK(state.phase==BOMB_PLANTED&&state.carrier_slot==-1&&state.progress==0);
 }
+static void test_unchanged_weapon_request(void) {
+    int side,site,bot,i;
+    struct player_action action;
+    for(side=0;side<2;side++)for(site=0;site<2;site++)for(bot=0;bot<2;bot++) {
+        long index;
+        struct unit_datum *u;
+        setup(side);
+        if(bot)players[side].network_player_data.machine_index=64;
+        begin();index=carrier();u=participant(index);
+        u->object.position=site_point(site);u->unit.current_weapon_index=2;
+        for(i=0;i<BOMB_PLANT_TICKS;i++) {
+            tick++;memset(&action,0,sizeof(action));
+            /* Production bot controls use NONE for no weapon request.
+             * unit_control preserves the desired slot in this case. */
+            action.desired_weapon_index=NONE;
+            if(!bot)action.control_flags=FLAG(_unit_control_action_bit);
+            bomb_player_action(index,&action);update();valid();
+            if(i<BOMB_PLANT_TICKS-1)CHECK(state.progress==i+1);
+        }
+        CHECK(state.phase==BOMB_PLANTED && state.planted_site==site && audio[0]==1);
+    }
+}
 static void kill_side(int side) {
     int i;for(i=0;i<4;i++)if(players[i].team_index==side)units[i].object.damage_flags|=FLAG(_object_dead_bit);
 }
@@ -642,6 +664,7 @@ static void test_opening_carrier_pool(void) {
 int main(void) {
     test_opening_carrier_pool();
     test_physical_bomb_and_carrier_death();
+    test_unchanged_weapon_request();
     test_patrols();test_callouts();test_two_sites_and_bot_recovery();test_rounds();test_interactions();test_drop_roster_and_abort();test_series();test_wire();
     printf("PASS Bomb Run native engine: %d checks\n",checks);return 0;
 }

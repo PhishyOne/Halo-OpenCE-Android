@@ -97,6 +97,9 @@ static long old_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static long action_tick[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static long action_unit[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 static unsigned long action_held[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static char const *action_blocked[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static char const *action_logged[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static char const *actor_blocked(long index,long now);
 static long ready_since=NONE,last_update=NONE;
 static real_point3d actor_origin;
 static real_point3d patrol_points[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
@@ -362,17 +365,36 @@ boolean bomb_player_action(long index,struct player_action *action)
        state.phase==BOMB_ACTIVE && state.carrier_slot==slot &&
        state.carrier_identity==bomb_identity(index) && p->team_index==state.attack_team &&
        site_at(&u->object.position)>=0 &&
-       (action->desired_weapon_index==u->unit.current_weapon_index || action->desired_weapon_index==slot_bomb))
+       (action->desired_weapon_index==NONE ||
+        action->desired_weapon_index==u->unit.current_weapon_index || action->desired_weapon_index==slot_bomb))
     {
         action->desired_weapon_index=slot_bomb;
         player_control_set_desired_weapon(p->unit_index,slot_bomb);
     }
     if(p&&bots_machine_is_bot(p->network_player_data.machine_index))held=TRUE;
-    if(!(action->throttle.i*action->throttle.i+action->throttle.j*action->throttle.j<0.01f))held=FALSE;
-    if(state.phase==BOMB_ACTIVE && action->desired_weapon_index!=slot_bomb)held=FALSE;
+    action_blocked[slot]=held?NULL:"released";
+    if(!(action->throttle.i*action->throttle.i+action->throttle.j*action->throttle.j<0.01f)) {
+        held=FALSE;action_blocked[slot]="movement-input";
+    }
+    /* NONE means retain the desired weapon (unit_control), not holster it.
+     * Bots normally send NONE; explicit requests for a gun still cancel. */
+    if(state.phase==BOMB_ACTIVE && action->desired_weapon_index!=NONE &&
+       action->desired_weapon_index!=slot_bomb) {
+        held=FALSE;action_blocked[slot]="weapon-request";
+    }
     action_tick[slot]=game_time_get();
     action_unit[slot]=p?p->unit_index:NONE;
     action_held[slot]=held&&interaction(index);
+    if(p && u && state.phase==BOMB_ACTIVE && state.carrier_slot==slot &&
+       site_at(&u->object.position)>=0) {
+        char const *reason=action_held[slot]?"eligible":actor_blocked(index,game_time_get());
+        if(!action_logged[slot] || strcmp(action_logged[slot],reason)) {
+            platform_log("bomb: slot %ld input %s tick %ld current=%d desired=%d request=%d held=%d",
+                slot,reason,game_time_get(),u->unit.current_weapon_index,u->unit.desired_weapon_index,
+                action->desired_weapon_index,held);
+            action_logged[slot]=reason;
+        }
+    }
     if(u && slot_bomb!=NONE && u->unit.current_weapon_index==slot_bomb) {
         /* A selected bomb cannot fire, throw grenades or be swapped for
          * a ground weapon by the same X hold that is meant to plant it. */
@@ -385,6 +407,40 @@ boolean bomb_player_action(long index,struct player_action *action)
 static void clear_actor(void)
 {
     state.actor_slot=-1;state.progress=0;
+}
+static void cancel_actor(long now,char const *reason)
+{
+    if(state.actor_slot>=0) {
+        struct unit_datum *u=unit_try_and_get(action_unit[state.actor_slot]);
+        platform_log("bomb: slot %d cancelled %s at %d/150 tick %ld reason=%s input-age=%ld current=%d desired=%d",
+            state.actor_slot,state.phase==BOMB_PLANTED?"defusing":"planting",state.progress,now,reason,
+            now-action_tick[state.actor_slot],u?u->unit.current_weapon_index:NONE,
+            u?u->unit.desired_weapon_index:NONE);
+    }
+    clear_actor();
+}
+static char const *actor_blocked(long index,long now)
+{
+    long slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(index);
+    struct player_datum *p=player_try_and_get(index);
+    struct unit_datum *u=living(p);
+    if(!p||p->quit_out_of_game)return "disconnected";
+    if(!u)return "dead";
+    if(!participant(index))return "participant-changed";
+    if(action_unit[slot]!=p->unit_index)return "input-unit-changed";
+    if(now-action_tick[slot]<0||now-action_tick[slot]>1)return "stale-input";
+    if(action_blocked[slot])return action_blocked[slot];
+    if(u->object.parent_object_index!=NONE)return "in-vehicle";
+    if(state.phase==BOMB_ACTIVE) {
+        if(state.carrier_slot!=slot||state.carrier_identity!=bomb_identity(index))return "carrier-changed";
+        if(bomb_slot(u)==NONE)return "skull-missing";
+        if(u->unit.current_weapon_index!=bomb_slot(u))return "skull-not-selected";
+        if(site_at(&u->object.position)<0)return "left-site";
+    } else if(state.phase==BOMB_PLANTED) {
+        real_point3d point=site_point(state.planted_site);
+        if(!near(&u->object.position,&point,2.0f))return "left-site";
+    }
+    return "ineligible";
 }
 static void goals(void)
 {
@@ -544,14 +600,25 @@ static void update_interaction(long now)
         if(actor==NONE||slot==state.actor_slot)actor=it.datum_index;
         if(slot==state.actor_slot)break;
     }
-    if(actor==NONE){clear_actor();return;}
-    slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(actor);u=participant(actor);
+    if(actor==NONE) {
+        /* Find the salted player identity for the previous actor's slot. */
+        if(state.actor_slot>=0) {
+            data_iterator_new(&it,player_data);
+            while((p=(struct player_datum*)data_iterator_next(&it))!=NULL)
+                if(DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index)==state.actor_slot)break;
+            cancel_actor(now,p?actor_blocked(it.datum_index,now):"player-removed");
+        }
+        return;
+    }
+    slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(actor);u=participant(actor);kind=interaction(actor);
     if(state.actor_slot!=slot) {
         state.actor_slot=slot;state.progress=0;actor_origin=u->object.position;
         platform_log("bomb: slot %ld began %s (five seconds)",slot,kind==1?"planting":"defusing");
     }
-    if(!near(&u->object.position,&actor_origin,0.25f)){clear_actor();return;}
+    if(!near(&u->object.position,&actor_origin,0.25f)){cancel_actor(now,"moved-from-origin");return;}
     state.progress++;
+    if(state.progress%30==0)platform_log("bomb: slot %ld %s progress %d/150 tick %ld",slot,
+        kind==1?"planting":"defusing",state.progress,now);
     if(state.progress>=(state.phase==BOMB_PLANTED?BOMB_DEFUSE_TICKS:BOMB_PLANT_TICKS)) {
         if(state.phase==BOMB_PLANTED)finish_round(now,BOMB_DEFUSED);
         else {
@@ -639,7 +706,7 @@ static void update(void)
                         state.position[0]=u->object.position.x;state.position[1]=u->object.position.y;
                         state.position[2]=u->object.position.z;
                     }
-                    clear_actor();csmemset(action_held,0,sizeof(action_held));
+                    cancel_actor(now,"carrier-lost");csmemset(action_held,0,sizeof(action_held));
                 }
                 if(state.carrier_slot!=-1)platform_log("bomb: carrier lost, dropped at %.2f %.2f %.2f",
                     state.position[0],state.position[1],state.position[2]);
@@ -709,6 +776,7 @@ static boolean init(void)
     csmemset(round_identity,0,sizeof(round_identity));csmemset(round_team,0xff,sizeof(round_team));
     csmemset(action_tick,0xff,sizeof(action_tick));csmemset(action_held,0,sizeof(action_held));
     csmemset(action_unit,0xff,sizeof(action_unit));
+    csmemset(action_blocked,0,sizeof(action_blocked));csmemset(action_logged,0,sizeof(action_logged));
     csmemset(patrol_units,0xff,sizeof(patrol_units));csmemset(patrol_valid,0,sizeof(patrol_valid));
     patrol_rotation=0;
     v->universal_variant.lives=0;v->universal_variant.odd_man_out=FALSE;
