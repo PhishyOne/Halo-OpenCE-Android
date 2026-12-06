@@ -6,6 +6,7 @@ OBJECTS.C
 
 #include "cseries.h"
 #include "infection.h" /* port: port/linux/game/infection.c */
+#include "bomb.h" /* port: the host may retire its owned Bomb Run skull */
 #include "objects.h"
 #include "coop_pickups.h" /* port: the host's extra campaign pickups */
 #include "coop_vehicles.h" /* port: the host's extra campaign vehicles */
@@ -1963,7 +1964,8 @@ static void object_delete_initial_recursive(
 	{
 		/* port: (but an Infection zombie's skull: infection.c) */
 		match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 829,
-			!weapon_is_flag(object_index) || infection_can_delete_skull(object_index));
+			!weapon_is_flag(object_index) || infection_can_delete_skull(object_index) ||
+			bomb_can_delete_skull(object_index)); /* port: owned Bomb Run objective */
 	}
 	
 	if (object->object.first_child_object_index!=NONE)

@@ -159,7 +159,8 @@ static void unit_delete_current_equipment(long index) {unit_try_and_get(index)->
 static void unit_kill_no_statistics(long index) {kills++;unit_try_and_get(index)->object.damage_flags|=FLAG(_object_dead_bit);}
 static void object_iterator_new(struct object_iterator *it,unsigned int mask,byte fl) {(void)mask;(void)fl;it->pos=0;}
 static void *object_iterator_next(struct object_iterator *it) {if(it->pos>=2)return NULL;it->index=it->pos++;return it;}
-static void object_delete(long index) {if(index==skull_index){skull_index=NONE;return;}deletes++;}
+boolean bomb_can_delete_skull(long index);
+static void object_delete(long index) {if(index==skull_index){assert(bomb_can_delete_skull(index));skull_index=NONE;return;}deletes++;}
 static void unit_network_add_weapon(long u,long w,short slot) {unit_try_and_get(u)->unit.weapon_object_indices[slot]=w;}
 static void unit_network_forget_weapon(long index,short slot) {
     struct unit_datum *u=unit_try_and_get(index);u->unit.weapon_object_indices[slot]=NONE;

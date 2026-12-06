@@ -8,6 +8,7 @@ boolean bomb_staging(void);
 boolean bomb_out(long index);
 boolean bomb_player_action(long index,struct player_action *action);
 boolean bomb_weapon_is_bomb(long weapon_index);
+boolean bomb_can_delete_skull(long weapon_index);
 boolean bomb_bot_committed(long index);
 boolean bomb_bot_goal(long index,union real_point3d *point);
 struct game_engine *bomb_engine_get(struct game_engine const *slayer);

@@ -83,6 +83,7 @@ Raise it with any change to what the machines send each other. */
 /* v60: Bomb Run host-owned round state. */
 /* v61: VIP continues beyond five attempts to the selected escort target. */
 /* v66: selectable physical Bomb Run skull and five-second planting semantics. */
+/* v70: unchanged-weapon input keeps the Bomb skull selected while planting. */
 #define HALO_PORT_NETWORK_VERSION 70
 /* ... the advertisement's reserved bytes: the version (a little-endian word),
 then flags, then the game's kind (an OpenCE gametype's mode, and Hardcore:

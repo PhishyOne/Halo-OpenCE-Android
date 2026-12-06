@@ -43,7 +43,7 @@ first-person switching still require acceptance. No temporary gameplay
 buttons were added. The stock export remains needed until originals are
 retrieved and will be removed after its testing purpose is complete.
 
-Network protocol 66 is required on every phone. The existing Bomb snapshot
+Network protocol 70 is required on every phone. The existing Bomb snapshot
 layout is unchanged; the new inventory/interaction semantics require matching
 clients. Per-round membership binds player identity, team and original salted
 unit so a recycled slot or replacement unit cannot gain another life.
@@ -59,3 +59,6 @@ StageKit supplies an authored empty objective weapon for asset-free native
 inventory startup checks; this does not certify retail skull rendering.
 Android/web builds and stock-map, touch-hold and multi-phone playtests are
 required before calling the mode ready.
+
+The v108 queue/input diagnosis and regression evidence are in
+[v108-bomb-plant.md](v108-bomb-plant.md).

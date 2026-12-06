@@ -927,7 +927,8 @@ void weapon_delete(
 	{
 		/* port: (but an Infection zombie's skull: infection.c) */
 		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234,
-			!weapon_is_flag(weapon_index) || infection_can_delete_skull(weapon_index));
+			!weapon_is_flag(weapon_index) || infection_can_delete_skull(weapon_index) ||
+			bomb_can_delete_skull(weapon_index)); /* port: owned Bomb Run objective */
 	}
 
 	return;

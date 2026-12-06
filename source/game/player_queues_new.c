@@ -115,6 +115,7 @@ symbols in this file:
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "units/units.h"
+#include "bomb.h" /* port: Bomb Run consumes a continuous Action hold */
 
 /* ---------- constants */
 
@@ -143,6 +144,18 @@ enum
 };
 
 /* ---------- macros */
+
+/* port: ordinary Action is a one-shot use/reload. Bomb Run needs its held
+ * level on every tick, on hosts, clients and local games alike. Keep other
+ * buttons latched and preserve the keyboard's action-only companion bit. */
+static unsigned long update_client_control_flags(unsigned long flags,unsigned long *latched)
+{
+    unsigned long mask=LATCHED_CONTROL_FLAGS,result;
+    if(bomb_enabled())mask&=~(FLAG(_unit_control_action_bit)|FLAG(UNIT_CONTROL_PORT_ACTION_ONLY_BIT));
+    result=flags&~(*latched&mask);
+    *latched=flags&mask;
+    return result;
+}
 
 /* ---------- structures */
 
@@ -721,8 +734,7 @@ static boolean update_client_dequeue_distributed(
 			action.control_flags |= update_client_relayed_actions[queue_index].pending_control_flags;
 			update_client_relayed_actions[queue_index].pending_control_flags = 0;
 		}
-		actions[queue_index].control_flags = action.control_flags & ~queue->latched_control_flags;
-		queue->latched_control_flags = action.control_flags & LATCHED_CONTROL_FLAGS;
+		actions[queue_index].control_flags = update_client_control_flags(action.control_flags,&queue->latched_control_flags);
 		actions[queue_index].desired_facing = action.desired_facing;
 		actions[queue_index].throttle = action.throttle;
 		actions[queue_index].primary_trigger = action.primary_trigger;
@@ -790,8 +802,7 @@ boolean update_client_dequeue(
 	queue = (struct update_client_queue_datum *)update_client_globals.queues->data;
 	for (queue_index = 0; queue_index<update_client_globals.queues->count; ++queue_index, ++queue)
 	{
-		actions[queue_index].control_flags = queue->control_flags & ~queue->latched_control_flags;
-		queue->latched_control_flags = queue->control_flags & LATCHED_CONTROL_FLAGS;
+		actions[queue_index].control_flags = update_client_control_flags(queue->control_flags,&queue->latched_control_flags);
 		actions[queue_index].desired_facing = queue->desired_facing;
 		actions[queue_index].throttle = queue->throttle;
 		actions[queue_index].primary_trigger = queue->primary_trigger;

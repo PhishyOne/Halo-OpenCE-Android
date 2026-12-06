@@ -118,7 +118,7 @@ jobs:
           retention-days: 3
 
       - name: Export authored Royale geometry
-        if: (github.ref_name == 'halo/royale-groundcover-v105' || github.ref_name == 'halo/bomb-plant-v108' || github.ref_name == 'halo/lan-corrections-v107' || github.ref_name == 'halo/royale-island-v104' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')
+        if: (github.ref_name == 'halo/royale-groundcover-v105' || github.ref_name == 'halo/lan-corrections-v107' || github.ref_name == 'halo/royale-island-v104' || github.ref_name == 'halo/royale-visuals-v103' || github.ref_name == 'halo/royale-glide-v93' || github.ref_name == 'halo/royale-island-v94' || github.ref_name == 'halo/royale-world-v95')
         run: |
           mkdir -p "$RUNNER_TEMP/royale-stagekit" dist/halo-royale-geometry
           PYTHONPATH=tools/stagekit/tests python - <<'PYGEN'

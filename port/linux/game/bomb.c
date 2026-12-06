@@ -114,6 +114,10 @@ boolean bomb_weapon_is_bomb(long index)
     object=object_try_and_get_and_verify_type(index,_object_mask_weapon);
     return object && object->definition_index==get_ball_definition_index();
 }
+boolean bomb_can_delete_skull(long index)
+{
+    return index==bomb_object && bomb_weapon_is_bomb(index);
+}
 static void remove_bomb(void)
 {
     struct unit_datum *u=unit_try_and_get(bomb_unit);
@@ -613,7 +617,7 @@ static void update_interaction(long now)
     slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(actor);u=participant(actor);kind=interaction(actor);
     if(state.actor_slot!=slot) {
         state.actor_slot=slot;state.progress=0;actor_origin=u->object.position;
-        platform_log("bomb: slot %ld began %s (five seconds)",slot,kind==1?"planting":"defusing");
+        platform_log("bomb: slot %ld began %s (five seconds) tick %ld",slot,kind==1?"planting":"defusing",now);
     }
     if(!near(&u->object.position,&actor_origin,0.25f)){cancel_actor(now,"moved-from-origin");return;}
     state.progress++;
@@ -672,7 +676,7 @@ static void update(void)
          * the same pool, with no preference for the host or first human. */
         candidate=attackers[local_random_range(0,attacker_count)];
         platform_log("bomb: opening carrier slot %ld (%s), chosen from %d attackers",
-            DATUM_INDEX_TO_ABSOLUTE_INDEX(candidate),
+            (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(candidate),
             bots_machine_is_bot(player_try_and_get(candidate)->network_player_data.machine_index)?"bot":"player",
             attacker_count);
         csmemset(round_identity,0,sizeof(round_identity));
