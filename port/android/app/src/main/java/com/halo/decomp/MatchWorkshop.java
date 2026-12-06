@@ -387,6 +387,7 @@ final class MatchWorkshop {
         }
         static Library empty(){return new Library(new Entry("bloodgulch",Preset.standard("team_slayer"),Bots.balanced(8,2),true),Collections.emptyList(),Collections.emptyList(),false,"");}
         Library withQuick(Entry e){return new Library(e,presets,playlists,playlistMode,playlistId);}
+        Entry playlistEntry(String fallbackMap){return quick.coop()?new Entry(fallbackMap,Preset.standard("team_slayer"),Bots.balanced(8,2),true):quick;}
         Library select(boolean mode,String id){return new Library(quick,presets,playlists,mode,id);}
         Library put(Preset p){
             if(p.id.isEmpty())throw new IllegalArgumentException("Standard modes cannot be modified");

@@ -366,7 +366,8 @@ final class MatchWorkshopUi {
         body.addView(cards);
         action(body,"+ ADD MATCH",()->{
             if(draft.entries.size()>=MatchWorkshop.MAX_ENTRIES){message("Playlist is full");return;}
-            editEntry(draft,-1,library.quick);
+            if(maps.isEmpty()){message("No installed multiplayer maps. Use Tools / Check My Maps.");return;}
+            editEntry(draft,-1,library.playlistEntry(maps.get(0).id));
         });
         action(body,"SAVE PLAYLIST",()->{
             try{MatchWorkshop.Playlist list=new MatchWorkshop.Playlist(draft.id,draft.name,draft.entries,draft.shuffle,draft.loop);

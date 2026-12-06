@@ -23,6 +23,7 @@ public final class CampaignLobbyTest {
         invalid(()->new MatchWorkshop.Entry("campaign:a10",coop,MatchWorkshop.Bots.ffa(0,5),false));
         invalid(()->new MatchWorkshop.Playlist(LobbyModel.token(),"Campaign",List.of(e),false,false));
         MatchWorkshop.Library lib=MatchWorkshop.Library.empty().withQuick(e);
+        check(!lib.playlistEntry("sidewinder").coop()&&lib.playlistEntry("sidewinder").map.equals("sidewinder"),"adding a playlist match after campaign selection stays competitive");
         LobbyModel model=new LobbyModel("Host",0,LobbyModel.Plan.from(lib));
         check(model.reviewStart(0,new Random()).blocker.isEmpty(),"host may begin and accept friends later");
         LobbyModel.Snapshot start=model.beginStart(model.reviewStart(0,new Random()),false,0);
