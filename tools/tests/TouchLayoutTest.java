@@ -7,7 +7,7 @@ public final class TouchLayoutTest {
     }
     public static void main(String[] args) {
         TouchLayout layout = new TouchLayout();
-        check(layout.size() == 18, "All 17 buttons and the movement stick must be editable");
+        check(layout.size() == 20, "All original controls and both mic buttons must be editable");
         check(layout.x(TouchLayout.LEFT) == 115 && layout.y(TouchLayout.FIRE_LEFT) == 239,
               "Existing layouts must start with the original controls");
         layout.move(TouchLayout.LEFT, -500, -500);
@@ -43,7 +43,7 @@ public final class TouchLayoutTest {
         check(wide.x(0) == reopened.x(0), "Widescreen positions must survive reload");
         // Duplicates retain their action and are independently placed and hidden.
         int copy = wide.duplicate(4);
-        check(copy == 18 && wide.type(copy) == 4, "Fire copies must retain the fire action");
+        check(copy == 20 && wide.type(copy) == 4, "Fire copies must retain the fire action");
         wide.setShown(4, false);
         wide.move(copy, 300, 100);
         check(!wide.shown(4) && wide.shown(copy), "Hiding an original must not hide its copy");
@@ -51,7 +51,7 @@ public final class TouchLayoutTest {
         String exported = wide.exportConfiguration(2.25f);
         TouchLayout.Configuration imported = TouchLayout.importConfiguration(exported);
         imported.layout.bounds(1200, 540);
-        check(imported.sensitivity == 2.25f && imported.layout.size() == 19,
+        check(imported.sensitivity == 2.25f && imported.layout.size() == 21,
               "Configuration must preserve sensitivity and duplicates");
         for (int i = 0; i < wide.size(); i++) {
             check(imported.layout.type(i) == wide.type(i) && imported.layout.shown(i) == wide.shown(i)
@@ -62,10 +62,10 @@ public final class TouchLayoutTest {
         check(wide.add(4) == 4 && wide.shown(4), "Add must restore a hidden button first");
         wide.setShown(TouchLayout.LEFT, false);
         check(wide.add(TouchLayout.LEFT) == TouchLayout.LEFT, "Hidden move stick must be restorable");
-        reject(exported.replace("version=4", "version=9"));
-        reject(exported.replace("control.18.type=4", "control.18.type=16"));
-        reject(exported.replace("control.18.x=240.0", "control.18.x=NaN"));
-        reject(exported.replace("count=19", "count=10000"));
+        reject(exported.replace("version=5", "version=9"));
+        reject(exported.replace("control.20.type=4", "control.20.type=16"));
+        reject(exported.replace("control.20.x=240.0", "control.20.x=NaN"));
+        reject(exported.replace("count=21", "count=10000"));
         reject(exported.replace("sensitivity=2.25", "sensitivity=Infinity"));
         reject(exported.replace("control.0.visible=false", "control.0.visible=maybe")
             .replace("control.0.visible=true", "control.0.visible=maybe"));
@@ -82,11 +82,11 @@ public final class TouchLayoutTest {
         check(wide.x(copy)+wide.radius(copy) <= 1200 && wide.y(copy)+wide.radius(copy) <= 540,
               "Growing a button at the edge must keep it reachable");
         String sizedText = sized.layout.exportConfiguration(2.25f);
-        reject(sizedText.replace("control.18.size=1.6", "control.18.size=NaN"));
-        reject(sizedText.replace("control.18.size=1.6", "control.18.size=3.0"));
+        reject(sizedText.replace("control.20.size=1.6", "control.20.size=NaN"));
+        reject(sizedText.replace("control.20.size=1.6", "control.20.size=3.0"));
         reject(sizedText.replace("rumble=false", "rumble=invalid"));
         reject(sizedText.replace("gyroscope=true", "gyroscope=invalid"));
-        String legacy = sizedText.replace("version=4", "version=1").replaceAll("(?m)^.*\\.size=.*\\R", "")
+        String legacy = legacy(sizedText, 1).replaceAll("(?m)^.*\\.size=.*\\R", "")
             .replaceAll("(?m)^(rumble|gyroscope|opacity|floating-stick|buttons-aim|options\\.x|options\\.y)=.*\\R", "");
         TouchLayout.Configuration old = TouchLayout.importConfiguration(legacy);
         check(old.layout.sizeScale(copy) == 1 && old.layout.rumbleEnabled && !old.layout.gyroscopeEnabled,
@@ -102,7 +102,7 @@ public final class TouchLayoutTest {
               "The floating stick must survive export/import");
         sized.layout.floatingStick = false;
         reject(translucent.replace("floating-stick=false", "floating-stick=maybe"));
-        String version2 = translucent.replace("version=4", "version=2").replaceAll("(?m)^(opacity|floating-stick|buttons-aim)=.*\\R", "");
+        String version2 = legacy(translucent, 2).replaceAll("(?m)^(opacity|floating-stick|buttons-aim)=.*\\R", "");
         check(TouchLayout.importConfiguration(version2).layout.opacity == 1f
               && !TouchLayout.importConfiguration(version2).layout.floatingStick,
               "Version 2 layouts load fully opaque, with the stick in its place");
@@ -133,7 +133,7 @@ public final class TouchLayoutTest {
         reject(movedOptions.replaceAll("(?m)^options\\.x=.*", "options.x=5000"));
         sized.layout.resetDefaults();
         check(!sized.layout.optionsMoved(), "Reset puts Options back in its place");
-        String version3 = buttonsStill.replace("version=4", "version=3").replaceAll("(?m)^buttons-aim=.*\\R", "");
+        String version3 = legacy(buttonsStill, 3).replaceAll("(?m)^buttons-aim=.*\\R", "");
         check(TouchLayout.importConfiguration(version3).layout.buttonsAim, "Version 3 layouts' held buttons aim");
         try {
             sized.layout.setOpacity(1.5f);
@@ -162,13 +162,50 @@ public final class TouchLayoutTest {
         fingers.setMinimumRadius(Float.NaN);
         check(fingers.radius(12) == 25, "An invalid minimum radius is none");
         wide.resetDefaults();
-        check(wide.size() == 18 && wide.shown(4) && wide.x(4) == 915*1200f/960,
+        check(wide.size() == 20 && wide.shown(4) && wide.x(4) == 915*1200f/960,
               "Reset restores defaults on the current display and removes all copies");
         check(wide.sizeScale(4) == 1f && !wide.rumbleEnabled && wide.gyroscopeEnabled,
               "Button reset must restore sizes without changing General settings");
         while (wide.duplicate(4) >= 0) {}
         check(wide.size() == TouchLayout.MAX_CONTROLS, "Duplicate count must be bounded");
+        check(layout.type(TouchLayout.PUSH_TO_TALK) == 18 && layout.type(TouchLayout.MIC_TOGGLE) == 19,
+              "Voice kinds must be appended without renumbering existing actions");
+        for (int version = 1; version <= 4; version++) {
+            TouchLayout migrated = TouchLayout.importConfiguration(legacy(wide.exportConfiguration(1f), version)).layout;
+            migrated.bounds(1200, 540);
+            check(migrated.size() == 66 && migrated.type(65) == 4,
+                  "A full old layout must retain every duplicate when mic controls are inserted");
+            check(migrated.type(18) == 18 && migrated.type(19) == 19 && migrated.shown(18) && migrated.shown(19),
+                  "Old layouts get both new mic originals");
+            check(migrated.x(20) == wide.x(20) && migrated.y(20) == wide.y(20),
+                  "Migrating must preserve old duplicate positions");
+        }
+        wide.setShown(TouchLayout.MIC_TOGGLE, false);
+        check(!TouchLayout.importConfiguration(wide.exportConfiguration(1f)).layout.shown(TouchLayout.MIC_TOGGLE),
+              "A deliberately hidden mic button stays hidden after reload");
         System.out.println("Touch layout, visibility, duplication and import/export checks passed");
+    }
+
+    private static String legacy(String text, int version) {
+        try {
+            java.util.Properties old = new java.util.Properties();
+            old.load(new java.io.StringReader(text));
+            java.util.Properties result = new java.util.Properties();
+            result.putAll(old);
+            int count = Integer.parseInt(old.getProperty("count"));
+            result.keySet().removeIf(k -> k.toString().startsWith("control."));
+            for (int i = 0; i < count; i++) {
+                if (i == 18 || i == 19) continue;
+                int index = i < 18 ? i : i - 2;
+                for (String field : new String[] {"type", "x", "y", "visible", "size"})
+                    result.setProperty("control." + index + "." + field, old.getProperty("control." + i + "." + field));
+            }
+            result.setProperty("version", Integer.toString(version));
+            result.setProperty("count", Integer.toString(count - 2));
+            java.io.StringWriter out = new java.io.StringWriter();
+            result.store(out, "legacy fixture");
+            return out.toString();
+        } catch (java.io.IOException failure) { throw new AssertionError(failure); }
     }
 
     private static void reject(String text) {

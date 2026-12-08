@@ -11,15 +11,17 @@ import java.util.Properties;
  * size and whether it shows, with the settings that go with them, in the
  * overlay's logical units. Places are kept for the display the layout is
  * on and saved on a 960 x 540 grid, so a layout moves between displays of
- * other shapes. A layout file is Java properties text (version 3; 1 and 2
+ * other shapes. A layout file is Java properties text (version 5; 1 through 4
  * are still read).
  */
 final class TouchLayout {
     /** the kinds of control: a button of TouchControls's list, by index */
     static final int LEFT = 16;
     static final int FIRE_LEFT = 17;
-    static final int BASE_COUNT = 18;
-    static final int MAX_CONTROLS = 64;
+    static final int PUSH_TO_TALK = 18;
+    static final int MIC_TOGGLE = 19;
+    static final int BASE_COUNT = 20;
+    static final int MAX_CONTROLS = 66;
     static final float MIN_SIZE = 0.5f;
     static final float MAX_SIZE = 2f;
     static final float MIN_OPACITY = 0.2f;
@@ -37,17 +39,18 @@ final class TouchLayout {
     /** the saved grid */
     private static final float GRID_WIDTH = 960;
     private static final float GRID_HEIGHT = 540;
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private static final int MAX_FILE_LENGTH = 65536;
 
     /** each kind's default place on the grid, and its radius */
     private static final float[][] DEFAULTS = {
         {856, 447}, {913, 377}, {794, 377}, {850, 312}, {915, 239}, {802, 239},
         {236, 449}, {691, 449}, {360, 490}, {438, 490}, {570, 36}, {390, 36},
-        {100, 237}, {100, 335}, {51, 286}, {149, 286}, {115, 440}, {255, 239}
+        {100, 237}, {100, 335}, {51, 286}, {149, 286}, {115, 440}, {255, 239},
+        {350, 395}, {440, 395}
     };
     private static final float[] RADII = {
-        36, 32, 34, 32, 39, 35, 32, 32, 27, 29, 28, 28, 25, 25, 25, 25, 64, 39
+        36, 32, 34, 32, 39, 35, 32, 32, 27, 29, 28, 28, 25, 25, 25, 25, 64, 39, 32, 32
     };
 
     private static final class Control {
@@ -307,7 +310,8 @@ final class TouchLayout {
             int version = readVersion(values);
             int count = Integer.parseInt(values.getProperty("count"));
             float sensitivity = Float.parseFloat(values.getProperty("sensitivity"));
-            if (count < BASE_COUNT || count > MAX_CONTROLS || !validSensitivity(sensitivity))
+            int base = version >= 5 ? BASE_COUNT : 18;
+            if (count < base || count > MAX_CONTROLS - (BASE_COUNT - base) || !validSensitivity(sensitivity))
                 throw new IllegalArgumentException("Invalid layout settings");
             TouchLayout layout = new TouchLayout();
             layout.controls.clear();
@@ -338,6 +342,12 @@ final class TouchLayout {
             }
             for (int i = 0; i < count; i++)
                 layout.controls.add(readControl(values, i, version));
+            // Old copies begin at 18. Insert the two new originals before them,
+            // keeping every saved place, size, action and visibility intact.
+            if (version < 5) {
+                for (int type = PUSH_TO_TALK; type < BASE_COUNT; type++)
+                    layout.controls.add(type, new Control(type, DEFAULTS[type][0], DEFAULTS[type][1]));
+            }
             return new Configuration(layout, sensitivity);
         } catch (IOException | NullPointerException e) {
             throw new IllegalArgumentException("Incomplete layout file", e);
@@ -362,7 +372,8 @@ final class TouchLayout {
         float y = Float.parseFloat(values.getProperty(key + "y"));
         String shown = values.getProperty(key + "visible");
         float size = version >= 2 ? Float.parseFloat(values.getProperty(key + "size")) : 1f;
-        boolean validType = type >= 0 && type < BASE_COUNT && (index >= BASE_COUNT ? type != LEFT : type == index);
+        int base = version >= 5 ? BASE_COUNT : 18;
+        boolean validType = type >= 0 && type < base && (index >= base ? type != LEFT : type == index);
         boolean validPlace = validPlace(x, y);
         boolean validSize = Float.isFinite(size) && size >= MIN_SIZE && size <= MAX_SIZE;
         if (!validType || !validPlace || !validSize || !("true".equals(shown) || "false".equals(shown)))

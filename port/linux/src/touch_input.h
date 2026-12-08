@@ -68,6 +68,8 @@ port/linux/game/touch_postgame.c), as the touch controls would: on a
 touchscreen, with input.touch_controls "on", or "auto" while no controller
 is connected */
 int touch_input_screen_buttons(void);
+/* The Android voice buttons use a separate bit, never a game action. */
+int touch_input_push_to_talk(void);
 #endif
 
 #endif

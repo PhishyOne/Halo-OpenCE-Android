@@ -283,6 +283,23 @@ int touch_input_screen_buttons(void)
 		return FALSE;
 	return setting == _touch_scene_on || !(devices & TOUCH_DEVICE_CONTROLLER);
 }
+
+int touch_input_push_to_talk(void)
+{
+    static int was_down;
+    int state[7];
+    int down;
+
+    host_touch_read(state);
+    down = (state[6] & (1 << 17)) != 0 && !menu_active &&
+        touch_game_playing() && !touch_game_cinematic_playing();
+    /* An explicit mic gesture selects manual talk, also when Audio was
+     * Off or Open Mic. Never write settings on every held frame. */
+    if (down && !was_down && strcmp(config_string("audio.voice_chat"), "push_to_talk"))
+        config_write("audio.voice_chat", "push_to_talk");
+    was_down = down;
+    return down;
+}
 #endif
 
 void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)

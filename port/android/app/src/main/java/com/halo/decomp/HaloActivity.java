@@ -68,6 +68,33 @@ public class HaloActivity extends SDLActivity {
     private LobbyBotControls lobbyBotControls;
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
+    private static final int VOICE_PERMISSION = 403;
+    private boolean voicePermissionPending;
+
+    /** A talk gesture asks permission; opening the game never does. */
+    boolean ensureVoicePermission() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return true;
+        if (!voicePermissionPending) {
+            voicePermissionPending = true;
+            requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION);
+        }
+        return false;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        if (code != VOICE_PERMISSION) {
+            super.onRequestPermissionsResult(code, permissions, grants);
+            return;
+        }
+        voicePermissionPending = false;
+        if (touchControls != null) touchControls.reset();
+        boolean allowed = grants.length > 0 &&
+            grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        HaloNotice.makeText(this, allowed ? "Microphone ready. Hold PTT or tap MIC to talk." :
+            "Microphone permission was not granted. Voice chat stays muted.", HaloNotice.LENGTH_LONG).show();
+    }
 
     /** Local, bundled voice and radio samples. Android SoundPool needs no
      * TTS engine, voice download, microphone or network to play them. */

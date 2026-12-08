@@ -142,6 +142,8 @@ public final class TouchControls extends View implements SensorEventListener, In
         new Kind(14, -1, 11, "Right", false),
         new Kind(-1, -1, -1, "Move", false),
         new Kind(-1, 5, 7, "RT", false),
+        new Kind(-1, -1, -1, "PTT", false),
+        new Kind(-1, -1, -1, "MIC", false),
     };
 
     /** the game's controls (input_abstraction.c's _game_control_*), as the buttons name them */
@@ -193,6 +195,8 @@ public final class TouchControls extends View implements SensorEventListener, In
     private final SparseIntArray owners = new SparseIntArray();
     /** where each finger on a button went down, in pixels: dragged, it swipes */
     private final SparseArray<float[]> buttonTouches = new SparseArray<>();
+    private final SparseArray<float[]> voiceTouches = new SparseArray<>();
+    private final TouchVoice voice = new TouchVoice();
     /** each finger on a toolbar item: {x, y, item}; the item acts when it lifts there */
     private final SparseArray<float[]> toolbarFingers = new SparseArray<>();
     private final int[] axes = new int[6];
@@ -529,6 +533,8 @@ public final class TouchControls extends View implements SensorEventListener, In
         dragControl = -1;
         owners.clear();
         buttonTouches.clear();
+        voiceTouches.clear();
+        voice.reset();
         cancelMapPress();
         toolbarFingers.clear();
         lookPointer = -1;
@@ -545,7 +551,7 @@ public final class TouchControls extends View implements SensorEventListener, In
             nativeState(0, 0, 0, 0, 0, 0, 0);
             return;
         }
-        int bits = 0;
+        int bits = voice.mask();
         axes[4] = 0;
         axes[5] = 0;
         for (int i = 0; i < owners.size(); i++) {
@@ -746,10 +752,17 @@ public final class TouchControls extends View implements SensorEventListener, In
         } else if (target == TOOLBAR_OPTIONS || target == TOOLBAR_TOGGLE) {
             toolbarFingers.put(id, new float[] {px, py, target});
         } else if (target != NOTHING) {
+            int type = layout.type(target);
+            if (type == TouchLayout.PUSH_TO_TALK || type == TouchLayout.MIC_TOGGLE) {
+                if (!((HaloActivity) getContext()).ensureVoicePermission()) return;
+                voice.down(id, type == TouchLayout.MIC_TOGGLE);
+                if (type == TouchLayout.MIC_TOGGLE)
+                    voiceTouches.put(id, new float[] {px, py});
+            }
             owners.put(id, target);
             if (layout.type(target) == TouchLayout.LEFT)
                 moveStick(target, x, y);
-            else if (layout.buttonsAim)
+            else if (layout.buttonsAim && type != TouchLayout.MIC_TOGGLE)
                 buttonTouches.put(id, new float[] {px, py});
         } else if (!hidden && lookPointer < 0 && !inGestureZone(px, py)) {
             startLook(id, px, py);
@@ -769,6 +782,11 @@ public final class TouchControls extends View implements SensorEventListener, In
     }
 
     private void fingerMoved(int id, float px, float py) {
+        float[] voiceOrigin = voiceTouches.get(id);
+        if (voiceOrigin != null && movedPastSlop(voiceOrigin, px, py)) {
+            voice.cancelTap(id);
+            voiceTouches.remove(id);
+        }
         int control = owners.get(id, NOTHING);
         if (control >= 0 && layout.type(control) == TouchLayout.LEFT)
             moveStick(control, logical(px), logical(py));
@@ -819,6 +837,10 @@ public final class TouchControls extends View implements SensorEventListener, In
             return;
         }
         int control = owners.get(id, NOTHING);
+        float[] voiceOrigin = voiceTouches.get(id);
+        voice.up(id, control >= 0 && voiceOrigin != null &&
+            !movedPastSlop(voiceOrigin, px, py) && hit(logical(px), logical(py)) == control);
+        voiceTouches.remove(id);
         if (control >= 0 && layout.type(control) == TouchLayout.LEFT) {
             axes[0] = 0;
             axes[1] = 0;
@@ -908,6 +930,7 @@ public final class TouchControls extends View implements SensorEventListener, In
 
     /** a control's name: its button and what the profile has it do ("A / Jump", "Fire", "RT") */
     private String label(int type) {
+        if (type == TouchLayout.MIC_TOGGLE) return voice.latched() ? "MIC ON" : "MIC";
         Kind kind = KINDS[type];
         if (kind.gamepadButton < 0)
             return kind.buttonName;
@@ -1050,6 +1073,8 @@ public final class TouchControls extends View implements SensorEventListener, In
             saveLayout();
         });
         panel.addView(buttonsStill);
+        panel.addView(text("Hold PTT to talk, or tap MIC to keep talking. Tap MIC again to stop. " +
+            "Using either button selects Push to Talk in Audio settings. Menus and backgrounding mute these buttons."));
 
         TextView opacityLabel = text("");
         SeekBar opacity = new SeekBar(getContext());
@@ -1437,7 +1462,8 @@ public final class TouchControls extends View implements SensorEventListener, In
                     continue;
                 float textSize = 11 * Math.max(layout.sizeScale(i), layout.radius(i) / 36f);
                 circle(canvas, layout.x(i), layout.y(i), layout.radius(i), label(layout.type(i)),
-                    held(i) || dragControl == i, Math.min(textSize, 16), layout.opacity);
+                    held(i) || dragControl == i || layout.type(i) == TouchLayout.MIC_TOGGLE && voice.latched(),
+                    Math.min(textSize, 16), layout.opacity);
             }
         }
         drawToolbar(canvas);

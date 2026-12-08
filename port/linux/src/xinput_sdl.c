@@ -839,6 +839,11 @@ int halo_push_to_talk_held(void)
 	struct platform_input_state input;
 	int slot;
 
+#ifdef HALO_ANDROID
+	if (touch_input_push_to_talk())
+		return 1;
+#endif
+
 	/* (the window losing the focus lets every key go: sdl_platform.c) */
 	bindings_read();
 	platform_input_read(&input, FALSE);

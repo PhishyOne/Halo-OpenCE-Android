@@ -903,9 +903,9 @@ static void voice_end_session(
 void network_voice_update(
 	void)
 {
-	char const *chat = config_string("audio.voice_chat");
-	boolean open_mic = chat && !csstrcmp(chat, "open_mic");
-	boolean push_to_talk = chat && !csstrcmp(chat, "push_to_talk");
+	char const *chat;
+	boolean open_mic;
+	boolean push_to_talk;
 	boolean held;
 	unsigned long now = system_milliseconds();
 	float frame[VOICE_FRAME_SAMPLES];
@@ -950,13 +950,14 @@ void network_voice_update(
 		voice_hello_at = now;
 		voice_send(NULL, 0);
 	}
-	/* the microphone: open mic, open while voice is on; push to talk, from
-	the first press (none asked for until then) */
-	held = push_to_talk && halo_push_to_talk_held() && !console_is_active() && !network_chat_typing();
-	if (!voice_may_talk() || (!open_mic && !push_to_talk))
-		voice_microphone_wanted = FALSE;
-	else if (open_mic || held)
-		voice_microphone_wanted = TRUE;
+	/* Read talk input before its setting: an Android mic gesture selects
+	manual talk. Releasing it closes capture rather than only dropping packets. */
+	held = halo_push_to_talk_held();
+	chat = config_string("audio.voice_chat");
+	open_mic = chat && !csstrcmp(chat, "open_mic");
+	push_to_talk = chat && !csstrcmp(chat, "push_to_talk");
+	held = push_to_talk && held && !console_is_active() && !network_chat_typing();
+	voice_microphone_wanted = voice_may_talk() && (open_mic || held);
 	voice_audio_microphone(voice_microphone_wanted);
 	while (voice_microphone_wanted && voice_audio_read_frame(frame))
 	{

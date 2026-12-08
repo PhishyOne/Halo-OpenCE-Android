@@ -537,6 +537,25 @@ The buttons at the top of the screen:
 starts on them turns the view instead.
 
 The app keeps the layout in its own preferences, not in `config.toml`.
+
+### Microphone buttons
+
+In a network game, hold **PTT** to talk while pressed, or tap **MIC** to
+latch talk on (**MIC ON**, highlighted); tap again to unlatch it. Held PTT
+still talks when the latch is off. Using either button selects the local
+Audio setting **Push to Talk**, including when it was Off or Open Mic.
+The host's voice permissions, team/proximity routing and mutes still apply.
+
+Android asks for microphone permission on the first talk gesture. After
+granting it, press PTT or MIC again; denial keeps both muted. Releasing PTT
+closes capture when no other talk input is active. Pause/menu, cutscene,
+layout editing, hiding controls and leaving/backgrounding the game clear
+the touch latch and held fingers. Talk state is never saved with a layout.
+
+Both buttons can be moved, resized, hidden or duplicated in the existing
+editor. Layout version 5 imports versions 1–4 without losing their existing
+positions, visibility, sizes or duplicates; it inserts the two mic originals
+before the old copies and allows 66 controls to preserve a full old layout.
 Removing the app's data or the app removes the layout.
 
 ## Settings
