@@ -71,6 +71,7 @@ int main(int argc,char **argv){
  if(!strcmp(name,"touch-release")){
   chat="off";touch_state[6]=1<<17;tick();
   CHECK(capture&&packets==1&&writes==1&&!strcmp(chat,"push_to_talk"),"touch must enable manual talk before mode read");
+  CHECK(voice_session&&voice_talked&&voice_talked_at==now,"successful transmission did not publish speaking status");
   tick();CHECK(writes==1&&packets==2,"held input rewrote config or stopped talking");
   touch_state[6]=0;tick();CHECK(!capture&&packets==2,"release left capture or packets active");
  }else if(!strcmp(name,"open-to-manual")){
