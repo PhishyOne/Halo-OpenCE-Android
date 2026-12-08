@@ -1454,3 +1454,11 @@ This avoids spawning over a cliff or being pushed onto a tunnel roof. The
 collision search is bounded and includes elevators. Every phone must update;
 gameplay packet layouts are unchanged. The Android launcher uses HLP8 for
 campaign plans and rejects older launcher versions explicitly.
+
+### Object-aware co-op respawn clearance (version 72)
+
+Protocol 72 accompanies v111. Host placement explicitly enables object queries,
+checks the standing capsule against live objects with a zero-distance fix query,
+and leaves centered-biped adjustment to object creation once. Version 71 used a
+BSP-only pill check and omitted the object master flag. All phones must update;
+gameplay payloads and launcher HLP8 plans are unchanged. Blocked spawns wait.

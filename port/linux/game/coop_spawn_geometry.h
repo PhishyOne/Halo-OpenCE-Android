@@ -10,6 +10,7 @@ static boolean coop_spawn_floor(real_point3d const *seed, real_point3d *floor)
     real_vector3d down={0.f,0.f,-0.8f};
     unsigned long flags=(_collision_test_for_player_teleport_flags &
         ~FLAG(_collision_test_ignore_invisible_surfaces_bit)) |
+        FLAG(_collision_test_objects_bit) |
         FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_controls_bit);
     start.z+=0.3f;
     if(!collision_test_vector(flags,&start,&down,NONE,&hit) ||
@@ -29,7 +30,7 @@ static boolean coop_spawn_near(long anchor, struct player_starting_location *loc
     struct biped_datum *biped=biped_try_and_get(anchor);
     struct biped_definition *definition;
     struct object_datum *root;
-    real_vector3d forward,left,pill;
+    real_vector3d forward,left;
     real radius,height,distance;
     unsigned long geometry,body;
     int ring,index;
@@ -42,16 +43,16 @@ static boolean coop_spawn_near(long anchor, struct player_starting_location *loc
     forward=root->object.forward;forward.k=0.f;
     if(normalize3d(&forward)==0.f){forward.i=1.f;forward.j=0.f;}
     left.i=-forward.j;left.j=forward.i;left.k=0.f;
-    pill.i=pill.j=0.f;pill.k=height;
     distance=MAX(2.f*radius+0.1f,root->object.bounding_sphere_radius+radius+0.15f);
     geometry=(_collision_test_for_player_teleport_flags &
         ~FLAG(_collision_test_ignore_invisible_surfaces_bit)) |
         FLAG(_collision_test_back_facing_surfaces_bit) |
+        FLAG(_collision_test_objects_bit) |
         FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_controls_bit);
     body=geometry | FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_vehicles_bit);
     if(!network_coop_player_collisions())body|=FLAG(_collision_test_skip_player_bipeds_bit);
     for(ring=0;ring<2;ring++)for(index=0;index<8;index++){
-        real_point3d seed=root->object.position,floor,base,from,to;
+        real_point3d seed=root->object.position,floor,base,from,to,checked;
         struct collision_result hit;
         struct location where;
         real reach=distance*(ring?1.5f:1.f);
@@ -72,11 +73,13 @@ static boolean coop_spawn_near(long anchor, struct player_starting_location *loc
         to=floor;to.z+=0.3f;
         if(collision_test_line(geometry,&from,&to,NONE,&hit))continue;
         base=floor;base.z+=radius+0.03f;
-        if(collision_test_pill(body,&base,&pill,radius,NONE,&hit))continue;
+        /* port: collision_test_pill checks BSP only. The zero-distance
+         * fix query includes live objects and must never relocate the capsule. */
+        if(!collision_fix_pill(body,&base,0.f,height,radius,NONE,&checked) ||
+            checked.x!=base.x || checked.y!=base.y || checked.z!=base.z)continue;
         location->position=floor;
         location->position.z+=0.03f;
-        if(TEST_FLAG(definition->biped.flags,_biped_pill_centered_at_origin_bit))
-            location->position.z+=radius;
+        /* port: object_new/biped_adjust_placement adds a centered pill's radius. */
         scenario_location_from_point(&where,&location->position);
         if(where.cluster_index==NONE || player_position_switches_bsp(&location->position))continue;
         location->facing=arctangent(forward.j,forward.i);
