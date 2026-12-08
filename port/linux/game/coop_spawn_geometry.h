@@ -7,11 +7,12 @@ static boolean coop_spawn_floor(real_point3d const *seed, real_point3d *floor)
 {
     struct collision_result hit;
     real_point3d start=*seed;
-    real_vector3d down={0.f,0.f,-0.8f};
+    real_vector3d down;
     unsigned long flags=(_collision_test_for_player_teleport_flags &
         ~FLAG(_collision_test_ignore_invisible_surfaces_bit)) |
         FLAG(_collision_test_objects_bit) |
         FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_controls_bit);
+    down.i=down.j=0.f;down.k=-0.8f;
     start.z+=0.3f;
     if(!collision_test_vector(flags,&start,&down,NONE,&hit) ||
         (hit.type!=_collision_result_structure && hit.type!=_collision_result_object) ||
