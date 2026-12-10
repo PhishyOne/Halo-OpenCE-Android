@@ -111,7 +111,12 @@ public final class UnifiedMapToolsTest {
             check(Files.exists(host.resolve("custom_maps/other.map")),"second custom map");
             check(imp(host.toFile(),"bad.zip",zip(Collections.singletonMap("../evil.map",ce("evil",2304)))).contains("FAIL"),"ZIP traversal rejected");
             check(!Files.exists(host.resolve("evil.map")),"no archive path traversal");
-            reject(()->imp(host.toFile(),"arena.map",map),"existing CE file untouched");
+            byte[] localUpdate=map.clone();localUpdate[localUpdate.length-1]=37;
+            check(imp(host.toFile(),"arena.map",localUpdate).contains("updated"),"explicit local CE update accepted");
+            check(Arrays.equals(localUpdate,Files.readAllBytes(host.resolve("custom_maps/arena.map"))),"updated CE bytes installed");
+            check(Arrays.equals(map,Files.readAllBytes(host.resolve("custom_maps/arena.map.previous"))),"previous CE bytes retained");
+            check(imp(host.toFile(),"arena.map",map).contains("updated"),"second local update accepted");
+            check(Arrays.equals(localUpdate,Files.readAllBytes(host.resolve("custom_maps/arena.map.previous"))),"one previous CE copy rotated");
             reject(()->imp(host.toFile(),"fake.map",new byte[100]),"unknown cache rejected");
             check(LanCustomMapTransfer.catalog(host.toFile(),Collections.emptyList(),s->{},()->false).isEmpty(),"original-only selection stays independent");
             List<LanCustomMapTransfer.Source> sources=LanCustomMapTransfer.catalog(host.toFile(),
