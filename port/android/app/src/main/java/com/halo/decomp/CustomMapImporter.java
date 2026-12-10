@@ -22,7 +22,8 @@ import java.security.NoSuchAlgorithmException;
  * against a small filename grammar. Maps must have a v609 cache header and
  * matching internal scenario name, while bitmaps/sounds/loc must have the
  * resource type and valid item index layout. Files are copied to temporary
- * files, checked, and promoted without overwriting any existing map.
+ * files and checked before promotion. Network/default callers never overwrite;
+ * the explicit local update path retains one previous copy.
  *
  * This is a structural filter, NOT a guarantee that arbitrary community
  * scripts, geometry or tags are safe or playable. The game validates these
@@ -42,12 +43,18 @@ final class CustomMapImporter {
         final long size;
         final String sha256;
         final boolean resource;
+        final boolean replaced;
 
         Result(String name, long size, String sha256, boolean resource) {
+            this(name, size, sha256, resource, false);
+        }
+
+        Result(String name, long size, String sha256, boolean resource, boolean replaced) {
             this.name = name;
             this.size = size;
             this.sha256 = sha256;
             this.resource = resource;
+            this.replaced = replaced;
         }
     }
 
@@ -220,6 +227,11 @@ final class CustomMapImporter {
 
     static synchronized Result install(InputStream source, File dataRoot, String name)
             throws IOException {
+        return install(source, dataRoot, name, false);
+    }
+
+    static synchronized Result install(InputStream source, File dataRoot, String name,
+            boolean replace) throws IOException {
         if (!isImportName(name) || source == null)
             throw new IOException("Only standalone Halo Custom Edition .map files or matching .bmp previews are allowed.");
         if (dataRoot == null || !dataRoot.isDirectory())
@@ -234,7 +246,7 @@ final class CustomMapImporter {
         boolean preview = name.endsWith(".bmp");
         long limit = preview ? MAX_PREVIEW_BYTES : MAX_FILE_BYTES;
         Path target = new File(custom, name).toPath();
-        if (Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+        if (!replace && Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS))
             throw new IOException(name + " is already installed. No files were overwritten.");
 
         Path temporary = Files.createTempFile(custom.toPath(), "ce-import-", ".pending");
@@ -262,17 +274,65 @@ final class CustomMapImporter {
             }
             if (preview) validatePreview(temporary.toFile());
             else validate(temporary.toFile(), name);
-            try {
-                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(temporary, target);
-            }
+            boolean replaced = promote(temporary, target, replace);
             StringBuilder hex = new StringBuilder(64);
             for (byte b : sha.digest())
                 hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
-            return new Result(name, written, hex.toString(), resource(name));
+            return new Result(name, written, hex.toString(), resource(name), replaced);
         } finally {
             Files.deleteIfExists(temporary);
         }
+    }
+
+    private static boolean exists(Path file) {
+        return Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
+    private static void regularOrAbsent(Path file) throws IOException {
+        if (exists(file) && (Files.isSymbolicLink(file) ||
+                !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)))
+            throw new IOException("Map or backup is not a regular file: " + file.getFileName());
+    }
+
+    private static void move(Path from, Path to, boolean replace) throws IOException {
+        if (!replace) {
+            Files.move(from, to); // Unlike ATOMIC_MOVE, refuses an existing destination.
+            return;
+        }
+        try {
+            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static boolean promote(Path temporary, Path target, boolean replace) throws IOException {
+        regularOrAbsent(target);
+        if (!exists(target)) {
+            // Recover an interrupted earlier update before rotating its backup.
+            Path previous = target.resolveSibling(target.getFileName() + ".previous");
+            if (replace && exists(previous)) {
+                regularOrAbsent(previous);
+                move(previous, target, false);
+            } else {
+                move(temporary, target, false);
+                return false;
+            }
+        }
+        if (!replace) throw new IOException("Map is already installed. No files were overwritten.");
+        Path previous = target.resolveSibling(target.getFileName() + ".previous");
+        regularOrAbsent(previous);
+        move(target, previous, true);
+        try {
+            move(temporary, target, false);
+        } catch (IOException failed) {
+            try {
+                if (!exists(target)) move(previous, target, false);
+            } catch (IOException rollback) {
+                failed.addSuppressed(rollback);
+            }
+            throw new IOException("Map update failed. The previous copy is retained.", failed);
+        }
+        return true;
     }
 }

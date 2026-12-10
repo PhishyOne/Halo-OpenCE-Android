@@ -136,6 +136,20 @@ public class LauncherActivity extends Activity {
         // readable (a directory adb creates there belongs to the shell user)
         if (dataRoot != null)
             new File(dataRoot, "maps").mkdirs();
+        // One-time retirement of the superseded Royale prototypes. An APK
+        // update stops the old app first; never touch maps if :game is alive.
+        if (dataRoot != null && gameProcessStatus() == 0) {
+            try {
+                int retired = LegacyRoyaleCleanup.runOnce(dataRoot);
+                if (retired > 0) android.widget.Toast.makeText(this,
+                    "Removed " + retired + " old Royale maps from selection. Recoverable copies kept.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            } catch (java.io.IOException unavailable) {
+                android.util.Log.w("HaloMaps", "Old Royale cleanup could not finish", unavailable);
+                android.widget.Toast.makeText(this, "Old Royale cleanup could not finish. Close and reopen Halo to retry.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            }
+        }
         passOnHardwareId();
         passOnInvite(getIntent());
         if (haveData()) {
@@ -1442,7 +1456,7 @@ public class LauncherActivity extends Activity {
             startActivityForResult(picker, PICK_CUSTOM_MAPS);
         });
         repairPanel.addView(customMapImportButton, new LinearLayout.LayoutParams(-1, dp(44)));
-        repairPanel.addView(lanText("Map files, BMP previews or ZIP archives from this device.", 10));
+        repairPanel.addView(lanText("Map files, BMP previews or ZIP archives. Matching names update after validation; one previous copy is kept.", 10));
         customMapStatus = repairStatus;
         diagnosticStatus = repairStatus;
 

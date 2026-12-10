@@ -44,8 +44,9 @@ final class UnifiedMapImport {
             return SidewinderRepair.installDetected(input,root);
         if(!CustomMapImporter.isImportName(name))
             throw new IOException("Select a Halo .map, .bmp preview, or ZIP. Unsupported file: "+name);
-        CustomMapImporter.Result result=CustomMapImporter.install(input,root,name);
-        return "✓ PASS  "+result.name+" — imported ("+(result.size/1048576)+" MiB).";
+        CustomMapImporter.Result result=CustomMapImporter.install(input,root,name,true);
+        return "✓ PASS  "+result.name+(result.replaced?" — updated; previous copy kept (":" — imported (")+
+            (result.size/1048576)+" MiB).";
     }
 
     private static String safeBasename(String path) throws IOException {

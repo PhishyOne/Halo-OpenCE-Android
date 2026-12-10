@@ -285,6 +285,7 @@ jobs:
           python3 tools/test_bot_automatic_modes.py -v
           python3 tools/test_coop_unit_resync.py -v
           python3 tools/test_android_launcher_layout.py -v
+          python3 tools/test_custom_map_updates.py -v
           python3 tools/test_lan_discovery_launcher.py -v
           python3 tools/test_career_records_v37.py -v
           python3 tools/test_career_native_v37.py -v
