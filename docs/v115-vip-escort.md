@@ -54,3 +54,10 @@ No claim of enemy-aware cover selection or guaranteed protection is made.
 Infection spacing/route variation and the wider all-mode AI audit remain queued.
 The Playtest 3 phone rendering/HUD acceptance also remains open. This change
 updates neither the map package nor the HUD.
+
+## Android delivery
+
+The signed experimental update is available as
+[Halo-v115.apk](https://chatgpt.com/library?file_id=libfile_fde3_f-9ecea42a97e881919292504226ef99ce_49a60bc323e081919f4425462b9a1be6&account_id=personal).
+See [release verification and installation](v115-delivery.md). Source and
+phone acceptance limits above still apply.
