@@ -1,0 +1,32 @@
+{
+  "run": {
+    "exit_code": 0,
+    "elapsed_seconds": 100.38378296500014
+  },
+  "map_sha256": "a29c629adc62b54ff5327dcf2b69d4a85257fd4b9616622bb9316e47a03cda56",
+  "native_engine_sha256": "b0b6034722c3d4ee970ad5d6b3650505db74d05c2e300f0bcd692a41482c62d7",
+  "bots": 7,
+  "human_host": "stationary fixture",
+  "fixed_step": false,
+  "null_renderer": true,
+  "decisions": {
+    "regroup": 37,
+    "cautious": 4,
+    "supported": 35
+  },
+  "vip_slots": [
+    2,
+    7
+  ],
+  "round_results": [
+    "vip: round 1 result 2 score 0-0"
+  ],
+  "extract_observed": false,
+  "max_cautious_goal_distance": 1.8922473411264147,
+  "notes": [
+    "Single 100-second native LAN-host observation on Playtest 3; not an Android or rendered-route acceptance run.",
+    "No successful extraction in this bounded run; one VIP died and another attempt progressed.",
+    "Counts are planner decisions, not a claim of continuous protection from enemy fire.",
+    "Renderer/HUD defects and Infection AI remain open."
+  ]
+}

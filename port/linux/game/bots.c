@@ -1399,7 +1399,8 @@ static void bots_prepare_map(void)
 
 /* Objective placement uses the same collision and path surfaces as movement.
  * Require a complete route; a partial search is not proof of accessibility. */
-boolean bots_objective_route(real_point3d const *start, real_point3d const *goal, real_point3d *ground)
+static boolean bots_objective_search(real_point3d const *start, real_point3d const *goal,
+    real_point3d *ground, boolean require_complete)
 {
     struct path_input input;
     struct path_state *search;
@@ -1421,13 +1422,18 @@ boolean bots_objective_route(real_point3d const *start, real_point3d const *goal
         search->structure=&bots_paths.structure;
     path_state_destination(search,ground,last,1000.0f);
     path_state_find(search);
-    if (search->node_count<=0 || path_node_from_hash_table(search,last)==NONE) return FALSE;
+    if (search->node_count<=0 || (require_complete && path_node_from_hash_table(search,last)==NONE)) return FALSE;
     /* This search joins map locations, not a moving unit. The path builder's
      * obstacle avoidance requires a live source object and dereferences it;
      * NONE here crashes as soon as Bomb Run validates a reachable site.
      * Finding the destination node proves the complete surface route without
      * invoking the actor-only smoothing and obstacle-avoidance pass. */
     return TRUE;
+}
+
+boolean bots_objective_route(real_point3d const *start, real_point3d const *goal, real_point3d *ground)
+{
+    return bots_objective_search(start,goal,ground,TRUE);
 }
 
 boolean bots_objective_cover(real_point3d const *center, long ordinal, real_point3d *point)
@@ -1560,6 +1566,39 @@ static boolean bots_path_raw_steps(struct path_state *state, struct path_step *r
 		node_index = node->parent_node_index;
 	}
 	return *raw_step_count > 0;
+}
+
+boolean bots_objective_route_steps(real_point3d const *start, real_point3d const *goal,
+    real spacing, short count, boolean require_complete, real_point3d *points)
+{
+    struct path_step raw[64];
+    real_point3d endpoint, previous, ground;
+    short raw_count, step, sample=0;
+    real walked=0.0f;
+    boolean complete;
+    if (!points || count<1 || count>8 || !(spacing>0.0f && spacing<=16.0f) ||
+        !bots_objective_search(start,goal,&ground,require_complete) ||
+        !bots_path_raw_steps(bots_globals.search,raw,&raw_count,&complete,&endpoint)) return FALSE;
+    previous=*start;
+    for (step=0;step<raw_count && sample<count;step++)
+    {
+        real_point3d next=raw[step].point;
+        real dx=next.x-previous.x,dy=next.y-previous.y,dz=next.z-previous.z;
+        real length=(real)sqrt(dx*dx+dy*dy+dz*dz);
+        while (sample<count && spacing*(sample+1)<=walked+length && length>0.0001f)
+        {
+            real fraction=(spacing*(sample+1)-walked)/length;
+            points[sample].x=previous.x+dx*fraction;
+            points[sample].y=previous.y+dy*fraction;
+            points[sample].z=previous.z+dz*fraction;
+            sample++;
+        }
+        walked+=length;
+        previous=next;
+    }
+    if (sample<count && !complete && require_complete) return FALSE;
+    while (sample<count) points[sample++]=complete?endpoint:previous;
+    return TRUE;
 }
 
 /* the path as path_state_build_path makes it, the steps smoothed, but not
@@ -2154,14 +2193,6 @@ static boolean bots_choose_objective_goal(struct bots_bot *bot, long player_inde
 	if (vip_enabled())
     {
 		if (!vip_bot_goal(player_index, &point)) return FALSE;
-		if (!vip_player_is_vip(player_index))
-        {
-			/* Small deterministic spread around the target, not a single
-             * pile of escort bots at exactly the VIP's feet. */
-			real angle = (real)(bot_index % 8) * BOTS_PI / 4.0f;
-			point.x += (real)cos(angle) * 2.0f;
-			point.y += (real)sin(angle) * 2.0f;
-        }
 		surface = bots_surface_below(&point, &ground);
 		if (surface == NONE) return FALSE;
 		bots_set_goal(bot, _bots_goal_objective, &ground, surface);
@@ -4069,6 +4100,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	struct bots_tick tick;
 	real vitality;
 	real_point3d zone_goal;
+	boolean vip_waiting;
 
 	csmemset(&tick, 0, sizeof(tick));
 	tick.skill = &bots_skills[bots_globals.skill];
@@ -4182,7 +4214,17 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bot->goal_kind == _bots_goal_vehicle_flip ||
 		bots_objectives_active())
 		bots_choose_goal(bot, bot->player_index, &tick.position, tick.fighting);
-	if (!tick.fighting)
+	vip_waiting=vip_bot_waiting(bot->player_index);
+	if (vip_waiting)
+	{
+		/* Regrouping is deliberate. Do not turn it into a sidestep, jump,
+		 * vehicle detour or random roam through ordinary stuck recovery. */
+		tick.moving=FALSE;
+		bot->stuck_position=tick.position;bot->stuck_tick=tick.now;
+		bot->stuck_count=0;bot->unstick_until_tick=0;bot->escape_until_tick=0;
+		bot->path.valid=FALSE;
+	}
+	else if (!tick.fighting)
 	{
 		bots_bot_walk(bot, &tick);
 		bots_bot_yield(bot_index, &tick);
@@ -4198,7 +4240,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 			tick.move_direction = direction;
 			if (bot->goal_kind == _bots_goal_objective &&
 				bots_distance2d(&tick.position, &bot->goal_point) >
-                    (bomb_bot_committed(bot->player_index) ? 0.6f : 3.0f))
+                    (bomb_bot_committed(bot->player_index) ? 0.6f : vip_enabled() ? 1.0f : 3.0f))
 				tick.moving = TRUE;
 		}
 	}
@@ -4206,8 +4248,11 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bots_carries_objective(tick.player, bot->player_index)))
 		bots_bot_weapons(bot, &tick);
 	bots_bot_objective_action(bot, &tick);
-	bots_bot_vehicle_action(bot, &tick);
-	bots_bot_unstick(bot, &tick);
+	if (!vip_waiting)
+	{
+		bots_bot_vehicle_action(bot, &tick);
+		bots_bot_unstick(bot, &tick);
+	}
 
 	if (tick.moving)
 	{

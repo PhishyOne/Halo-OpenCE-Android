@@ -56,6 +56,10 @@ void bots_update_actions(struct player_action *actions);
  * Cover chooses existing map locations, never an untested offset through a wall. */
 boolean bots_objective_route(union real_point3d const *start, union real_point3d const *goal,
     union real_point3d *ground);
+/* Sample short legs along a surface route, using one search. A partial
+ * approach is allowed only when require_complete is FALSE. Count <= 8. */
+boolean bots_objective_route_steps(union real_point3d const *start, union real_point3d const *goal,
+    real spacing, short count, boolean require_complete, union real_point3d *points);
 boolean bots_objective_cover(union real_point3d const *center, long ordinal, union real_point3d *point);
 /* A fresh, reachable map-known approach point on the defending half. */
 boolean bots_objective_patrol(union real_point3d const *a, union real_point3d const *b,

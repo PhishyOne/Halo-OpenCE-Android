@@ -41,7 +41,8 @@ int main(void) {
     assert(bots_objective_route(&a,&b,&ground)&&ground.z==0&&prepared==1);
     assert(bots_objective_route(&a,&b,&ground)&&prepared==1);
     missing_surface=1;assert(!bots_objective_route(&a,&b,&ground));missing_surface=0;
-    missing_node=1;assert(!bots_objective_route(&a,&b,&ground));missing_node=0;
+    missing_node=1;assert(!bots_objective_route(&a,&b,&ground));
+    assert(bots_objective_search(&a,&b,&ground,FALSE));missing_node=0;
     empty_search=1;assert(!bots_objective_route(&a,&b,&ground));empty_search=0;
     assert(!bots_objective_cover(&center,0,&point));
     bots_globals.roam_point_count=4;

@@ -8,6 +8,7 @@
 #include <wchar.h>
 #include <stdarg.h>
 #include <stdlib.h>
+#include <math.h>
 
 typedef int boolean;
 typedef unsigned char byte;
@@ -18,6 +19,7 @@ typedef union real_point3d { struct { real x,y,z; }; real n[3]; } real_point3d;
 #define FALSE 0
 #define NONE (-1L)
 #define MAX(a,b) ((a)>(b)?(a):(b))
+#define MIN(a,b) ((a)<(b)?(a):(b))
 #define VALID_INDEX(i,n) ((i)>=0&&(i)<(n))
 #define NUMBEROF(a) ((long)(sizeof(a)/sizeof((a)[0])))
 #define FLAG(i) (1u<<(i))
@@ -140,6 +142,7 @@ static void object_iterator_new(struct object_iterator *it,unsigned int mask,byt
 static void *object_iterator_next(struct object_iterator *it) {if(it->pos>=2)return NULL;it->index=it->pos++;return it;}
 static void object_delete(long index) {(void)index;deletes++;}
 static void platform_log(const char *fmt,...) {(void)fmt;}
+static long config_integer(const char *name) {(void)name;return 0;}
 static int usnprintf(wchar_t *buf,int n,const wchar_t *fmt,...) {(void)fmt;wcsncpy(buf,L"TEST",n);return 4;}
 static int usprintf(wchar_t *buf,const wchar_t *fmt,...) {va_list ap;int n;va_start(ap,fmt);n=vswprintf(buf,32,fmt,ap);va_end(ap);return n;}
 static boolean base_init(void) {base_inits++;return TRUE;}
@@ -150,6 +153,22 @@ static struct { unsigned char reserved[1]; } test_options;
 static int random_pick,random_calls;
 static short local_random_range(short lo,short hi) {
     CHECK(lo==0&&hi>0);random_calls++;return (short)(random_pick%hi);
+}
+static int route_calls,route_blocked,support_blocked,bend;
+static boolean bots_objective_route_steps(real_point3d const *start,real_point3d const *goal,
+        real spacing,short count,boolean require_complete,real_point3d *points) {
+    int i;
+    real dx=goal->x-start->x,dy=goal->y-start->y,dz=goal->z-start->z;
+    real length=sqrtf(dx*dx+dy*dy+dz*dz);
+    route_calls++;
+    CHECK(require_complete==(spacing==8.0f));
+    if(route_blocked || (support_blocked && spacing==8.0f)) return FALSE;
+    for(i=0;i<count;i++) {
+        real f=length>0?MIN(1.0f,spacing*(i+1)/length):0;
+        points[i].x=start->x+dx*f;points[i].y=start->y+dy*f;points[i].z=start->z+dz*f;
+        if(bend && spacing==2.0f) {points[i].x=start->x;points[i].y=start->y+spacing*(i+1);}
+    }
+    return TRUE;
 }
 #include "vip_impl.inc"
 
@@ -170,6 +189,7 @@ static void setup(int number) {
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));
     memset(marker,0,sizeof(marker));memset(seats_def,0,sizeof(seats_def));
     random_pick=random_calls=0;
+    route_calls=route_blocked=support_blocked=bend=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_vip;
     flags[1].position.x=20.0f;
     map.netgame_flags.count=2;map.netgame_flags.address=flags;
@@ -193,9 +213,69 @@ static void advance(int n) {tick=n;engine.update();}
 static void start_first(void) {advance(1);advance(91);CHECK(state.phase==VIP_ACTIVE);}
 static void new_lives(void) {int i;for(i=0;i<4;i++){unit_ids[i]+=100;arm(i);units[i].object.position.x=(i%2)*20.0f;}}
 
+static void escort_decisions(void) {
+    real_point3d goal;
+    int i,calls;
+    setup(0);start_first();
+    players[2].network_player_data.machine_index=64;
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==0&&vip_bot_waiting(player_ids[0]));
+    CHECK(vip_bot_goal(player_ids[2],&goal)&&goal.x==6); /* leader, not VIP's feet */
+    calls=route_calls;
+    for(i=0;i<100;i++) CHECK(vip_bot_goal(player_ids[2],&goal));
+    CHECK(route_calls==calls); /* no search per escort per frame */
+    units[2].object.position.x=5;tick+=30;
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==2&&!vip_bot_waiting(player_ids[0]));
+    CHECK(escort.support==player_ids[2]&&route_calls==calls+2);
+    units[2].object.damage_flags|=FLAG(_object_dead_bit);
+    CHECK(vip_bot_waiting(player_ids[0])); /* support death invalidates cached advance immediately */
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==0);
+    tick+=119;CHECK(vip_bot_waiting(player_ids[0]));
+    tick+=30;CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==2&&!vip_bot_waiting(player_ids[0]));
+    tick+=30;CHECK(vip_bot_waiting(player_ids[0])); /* short fallback, not permanent release */
+
+    setup(0);start_first();units[2].object.position.x=5;support_blocked=1;
+    CHECK(vip_bot_waiting(player_ids[0])); /* nearby behind a wall isn't support */
+    CHECK(route_calls==2);
+    tick+=30;support_blocked=0;units[2].object.position.z=6;
+    CHECK(vip_bot_waiting(player_ids[0])); /* another floor */
+    units[2].object.position.z=0;players[2].quit_out_of_game=1;tick+=30;
+    CHECK(vip_bot_waiting(player_ids[0]));
+    players[2].quit_out_of_game=0;
+    players[2].team_index=1;tick+=30;CHECK(vip_bot_waiting(player_ids[0]));
+    players[2].team_index=0;units[2].object.position.x=-5;tick+=29;
+    CHECK(vip_bot_waiting(player_ids[0])); /* escort behind doesn't authorize rushing */
+
+    setup(0);start_first();bend=1;units[2].object.position.x=0;units[2].object.position.y=5;
+    CHECK(vip_bot_goal(player_ids[2],&goal)&&goal.x==0&&goal.y==6);
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==0&&goal.y==2);
+    setup(0);start_first();route_blocked=1;
+    CHECK(vip_bot_waiting(player_ids[0]));
+    CHECK(vip_bot_goal(player_ids[2],&goal)&&goal.x==0);
+    calls=route_calls;
+    for(i=0;i<10;i++) CHECK(vip_bot_waiting(player_ids[0]));
+    CHECK(route_calls==calls); /* failure is cached too */
+
+    setup(0);start_first();units[0].object.position.x=19;units[2].object.position.x=20;
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==20&&!vip_bot_waiting(player_ids[0]));
+    setup(0);start_first();units[2].object.position.x=5;
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==2); /* human escort counts */
+    units[2].object.damage_flags|=FLAG(_object_dead_bit);player_ids[2]+=0x10000;unit_ids[2]+=100;
+    arm(2);units[2].object.position.x=0;
+    CHECK(vip_bot_waiting(player_ids[0])); /* reused slot/unit isn't the old support */
+    client=1;CHECK(!vip_bot_goal(player_ids[0],&goal));
+    setup(1);start_first();
+    CHECK(escort.vip==NONE); /* prior round/map plan cannot leak */
+    setup(0);start_first();
+    for(i=1;i<4;i++) {players[i].team_index=0;players[i].network_player_data.machine_index=63+i;}
+    CHECK(vip_bot_goal(player_ids[1],&goal)&&goal.x==6);
+    CHECK(vip_bot_goal(player_ids[2],&goal)&&goal.x==4);
+    CHECK(vip_bot_goal(player_ids[3],&goal)&&goal.x==2);
+}
+
 int main(void) {
     struct distributed_vip_state first, later, bad;
     real_point3d goal;
+    escort_decisions();
     setup(0);
     CHECK(engine.allow_pick_up(unit_ids[0],99)); /* ordinary initial loadout still permitted */
     start_first();
@@ -211,7 +291,7 @@ int main(void) {
     CHECK(!vip_allow_passenger(unit_ids[0],unit_ids[1],99));
     test_options.reserved[0]=1;goals();CHECK(marker[1]&&!marker[2]);
     test_options.reserved[0]=0;goals();CHECK(marker[1]&&marker[2]);
-    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==20.0f);
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==0.0f&&vip_bot_waiting(player_ids[0]));
     CHECK(vip_bot_goal(player_ids[1],&goal)&&goal.x==0.0f);
     CHECK(marker[0]&&marker[1]&&marker[2]);
     units[0].object.shield_vitality=.4f;units[0].unit.grenade_counts[1]=2;advance(92);

@@ -20,15 +20,36 @@
 #include "bots.h"
 #include "vip.h"
 #include "vip_policy.h"
+#include <math.h>
 #include <string.h>
 
 void platform_log(char const *format,...);
+long config_integer(char const *name);
 static struct game_engine engine, base;
 static struct distributed_vip_state state;
 static real_point3d anchors[2];
 static int map_checked, map_valid;
 static long host_vip=NONE, host_vip_unit=NONE, ready_since=NONE;
 static long old_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+enum { VIP_ESCORT_PLAN_TICKS=30, VIP_ESCORT_REGROUP_TICKS=120 };
+
+/* One shared plan per second, independent of bot count. It uses at most
+ * two surface searches; normal movement still owns each bot's path.
+ * Only friendly positions are consulted, never hidden enemy information. */
+static struct {
+    long tick, vip, unit, support, support_unit, waiting_since;
+    long members[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+    short ranks[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+    real_point3d legs[3], goal, origin;
+    boolean waiting;
+} escort;
+
+static void escort_reset(void)
+{
+    csmemset(&escort,0,sizeof(escort));
+    escort.tick=escort.vip=escort.unit=escort.support=escort.support_unit=escort.waiting_since=NONE;
+    csmemset(escort.members,0xff,sizeof(escort.members));
+}
 
 static int vip_target(void)
 {
@@ -166,18 +187,113 @@ static void goals(void)
         game_engine_clear_goal_position(1);game_engine_clear_goal_position(2);
     }
 }
+static real escort_distance(real_point3d const *a,real_point3d const *b)
+{
+    real dx=a->x-b->x,dy=a->y-b->y,dz=a->z-b->z;
+    return (real)sqrt(dx*dx+dy*dy+dz*dz);
+}
+
+static boolean escort_plan(void)
+{
+    struct data_iterator it;
+    struct player_datum *p;
+    struct unit_datum *unit,*support;
+    long now=game_time_get(),target=escort.vip,best=NONE;
+    short rank=0;
+    real dx,dy,dz,length,advance,required,best_projection=-1.0f;
+    real_point3d reachable;
+    if(!vip_enabled()||network_game_distributed_client()||state.phase!=VIP_ACTIVE||!map_check()) return FALSE;
+    p=player_try_and_get(target);unit=living(p);
+    if(escort.tick!=NONE && now>=escort.tick && now-escort.tick<VIP_ESCORT_PLAN_TICKS &&
+        vip_player_is_vip(target) && unit && p->unit_index==escort.unit &&
+        escort_distance(&unit->object.position,&escort.origin)<3.0f &&
+        (escort.support==NONE || ((p=player_try_and_get(escort.support))!=NULL &&
+         p->unit_index==escort.support_unit && p->team_index==state.escort_team && living(p)))) return TRUE;
+    target=player_for_vip();p=player_try_and_get(target);unit=living(p);
+    if(!unit) return FALSE;
+    if(escort.vip!=target || escort.unit!=p->unit_index || now<escort.tick) escort_reset();
+    escort.tick=now;escort.vip=target;escort.unit=p->unit_index;
+    escort.support=escort.support_unit=NONE;
+    escort.origin=escort.goal=unit->object.position;escort.waiting=TRUE;
+    csmemset(escort.members,0xff,sizeof(escort.members));
+    escort.legs[0]=escort.legs[1]=escort.legs[2]=escort.origin;
+    if(!bots_objective_route_steps(&escort.origin,&anchors[1-state.escort_team],2.0f,3,FALSE,escort.legs)) return TRUE;
+    dx=escort.legs[2].x-escort.origin.x;dy=escort.legs[2].y-escort.origin.y;dz=escort.legs[2].z-escort.origin.z;
+    length=(real)sqrt(dx*dx+dy*dy+dz*dz);
+    if(length<0.1f) return TRUE;
+    dx/=length;dy/=length;dz/=length;
+    advance=escort_distance(&escort.origin,&escort.legs[0]);
+    required=MIN(advance+1.5f,length-0.25f);
+    data_iterator_new(&it,player_data);
+    while((p=(struct player_datum*)data_iterator_next(&it))!=NULL)
+    {
+        real projection,distance,lateral;
+        long slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(it.datum_index);
+        support=living(p);
+        if(it.datum_index==target || p->team_index!=state.escort_team || !support ||
+            !VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS)) continue;
+        escort.members[slot]=it.datum_index;escort.ranks[slot]=rank;
+        if(bots_machine_is_bot(p->network_player_data.machine_index)) rank++;
+        distance=escort_distance(&support->object.position,&escort.origin);
+        projection=(support->object.position.x-escort.origin.x)*dx+
+            (support->object.position.y-escort.origin.y)*dy+(support->object.position.z-escort.origin.z)*dz;
+        lateral=distance*distance-projection*projection;
+        if(distance<=8.0f && projection>=required && lateral<=9.0f && projection>best_projection)
+        {
+            best=it.datum_index;best_projection=projection;
+        }
+    }
+    p=player_try_and_get(best);support=living(p);
+    /* Close in coordinates is insufficient: a wall or another floor may
+     * separate us. The support must be within eight units along a route. */
+    if(support && bots_objective_route_steps(&escort.origin,&support->object.position,8.0f,1,TRUE,&reachable) &&
+        escort_distance(&reachable,&support->object.position)<0.75f)
+    {
+        escort.support=best;escort.support_unit=p->unit_index;
+        escort.goal=escort.legs[0];escort.waiting=FALSE;escort.waiting_since=NONE;
+    }
+    else
+    {
+        if(escort.waiting_since==NONE) escort.waiting_since=now;
+        /* A lone VIP, an AFK human escort or a blocked leader must not
+         * deadlock the attempt: allow one short leg after each four-second
+         * regroup interval, then reassess before another unsupported leg. */
+        if(now-escort.waiting_since>=VIP_ESCORT_REGROUP_TICKS)
+        {
+            escort.goal=escort.legs[0];escort.waiting=FALSE;escort.waiting_since=now;
+        }
+    }
+    if(config_integer("debug.bot_trace")>0)
+        platform_log("vip: escort tick %ld vip %ld at (%.2f %.2f %.2f) %s support %ld goal (%.2f %.2f %.2f)",
+            now,DATUM_INDEX_TO_ABSOLUTE_INDEX(target),escort.origin.x,escort.origin.y,escort.origin.z,
+            escort.waiting?"regroup":escort.support==NONE?"cautious":"supported",
+            escort.support==NONE?-1L:DATUM_INDEX_TO_ABSOLUTE_INDEX(escort.support),
+            escort.goal.x,escort.goal.y,escort.goal.z);
+    return TRUE;
+}
+
+boolean vip_bot_waiting(long index)
+{
+    return vip_player_is_vip(index) && escort_plan() && escort.waiting;
+}
+
 boolean vip_bot_goal(long index,real_point3d *point)
 {
-    long target;
-    struct unit_datum *unit;
-    if(!vip_enabled()||state.phase!=VIP_ACTIVE||!map_check()) return FALSE;
-    if(vip_player_is_vip(index)) { *point=anchors[1-state.escort_team];return TRUE; }
-    target=player_for_vip();
-    unit=target==NONE?NULL:living(player_try_and_get(target));
-    if(!unit) return FALSE;
-    *point=unit->object.position;
-    /* Escort and defenders pursue the VIP, rather than standing at an
-     * unrelated Slayer waypoint. Normal combat still governs their attacks. */
+    struct player_datum *p;
+    long slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(index);
+    if(!point || !escort_plan()) return FALSE;
+    if(vip_player_is_vip(index)) { *point=escort.goal;return TRUE; }
+    p=player_try_and_get(index);
+    if(!living(p)) return FALSE;
+    if(p->team_index==state.escort_team)
+    {
+        if(!VALID_INDEX(slot,HALO_PORT_MAXIMUM_NETWORK_PLAYERS)||escort.members[slot]!=index)
+        { *point=escort.origin;return TRUE; }
+        /* Two point men lead at different distances; remaining escorts
+         * support the VIP's next leg instead of all chasing its feet. */
+        *point=escort.legs[escort.ranks[slot]==0?2:escort.ranks[slot]==1?1:0];
+    }
+    else *point=escort.origin;
     return TRUE;
 }
 
@@ -198,6 +314,7 @@ static void stage_reset(long now)
     struct data_iterator it;
     struct player_datum *p;
     struct object_iterator objects;
+    escort_reset();
     csmemset(old_units,0xff,sizeof(old_units));
     /* Remove old grenades/projectiles before the next attempt. Do not
      * count deliberate round-reset deaths in career totals. */
@@ -343,6 +460,7 @@ static boolean allow_pickup(long unit,long weapon)
 static boolean init(void)
 {
     struct game_variant *v=game_engine_get_variant();
+    escort_reset();
     csmemset(&state,0,sizeof(state));
     state.game_number=network_game_get_game()?network_game_get_number_of_games_played():0;
     state.escort_team=state.game_number&1;state.vip_slot=-1;

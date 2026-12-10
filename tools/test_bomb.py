@@ -128,7 +128,7 @@ int main(void){
             work=Path(directory)
             src=(GAME/"bots.c").read_text()
             (work/"bomb_routes.inc").write_text("\n".join(function(src,name) for name in
-                ("bots_objective_route","bots_objective_cover","bots_objective_patrol")))
+                ("bots_objective_search","bots_objective_route","bots_objective_cover","bots_objective_patrol")))
             cmd=[os.environ.get("CC","cc"),"-std=gnu99","-Wall","-Wextra","-Werror",
                  "-I",str(work),str(ROOT/"tools/harness/tests/bomb_routes.c"),"-lm","-o",str(work/"test")]
             built=subprocess.run(cmd,capture_output=True,text=True)

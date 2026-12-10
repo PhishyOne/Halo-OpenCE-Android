@@ -11,6 +11,20 @@ ROOT=Path(__file__).resolve().parents[1]
 GAME=ROOT/"port/linux/game"
 
 class VipTests(unittest.TestCase):
+    def test_actual_route_sampling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work=Path(directory)
+            src=(GAME/"bots.c").read_text()
+            (work/"vip_navigation.inc").write_text("\n".join(function(src,name) for name in
+                ("bots_path_raw_steps","bots_objective_route_steps")))
+            built=subprocess.run([os.environ.get("CC","cc"),"-std=gnu99","-Wall","-Wextra","-Werror",
+                "-I",str(work),str(ROOT/"tools/harness/tests/vip_navigation.c"),"-lm","-o",str(work/"route-test")],
+                capture_output=True,text=True)
+            self.assertEqual(built.returncode,0,built.stderr)
+            run=subprocess.run([str(work/"route-test")],capture_output=True,text=True,timeout=10)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr)
+            print(run.stdout.strip())
+
     def test_native_engine_and_wire(self):
         with tempfile.TemporaryDirectory() as directory:
             work=Path(directory)
@@ -19,7 +33,7 @@ class VipTests(unittest.TestCase):
             (work/"vip_impl.inc").write_text(src)
             cmd=[os.environ.get("CC","cc"),"-std=gnu99","-Wall","-Wextra","-Werror",
                  "-Wno-unused-function","-I",str(work),"-I",str(GAME),
-                 str(ROOT/"tools/harness/tests/vip.c"),"-o",str(work/"vip-test")]
+                 str(ROOT/"tools/harness/tests/vip.c"),"-lm","-o",str(work/"vip-test")]
             built=subprocess.run(cmd,capture_output=True,text=True)
             self.assertEqual(built.returncode,0,built.stderr)
             run=subprocess.run([str(work/"vip-test")],capture_output=True,text=True,timeout=10)

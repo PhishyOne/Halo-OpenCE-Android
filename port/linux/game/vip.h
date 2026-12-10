@@ -12,6 +12,7 @@ boolean vip_unit_is_vip(long unit_index);
 boolean vip_staging(void);
 boolean vip_allow_passenger(long unit_index,long vehicle_index,short seat_index);
 boolean vip_bot_goal(long player_index,union real_point3d *point);
+boolean vip_bot_waiting(long player_index);
 void vip_format_title(long player_index,wchar_t *title);
 long vip_write_network_state(byte *buffer,long size);
 boolean vip_read_network_state(byte const *buffer,long size,boolean first);

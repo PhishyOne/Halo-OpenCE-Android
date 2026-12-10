@@ -1,8 +1,10 @@
 # Bot AI improvement backlog
 
 Requested by Chris on December 9, 2026, after the basement phone playtest.
-Finish the basement map correction first. This is queued work, not a claim
-that bot behavior has already changed.
+The Playtest 3 visibility correction and v114 importer update are delivered;
+phone rendering acceptance remains open. The first VIP movement candidate is
+implemented and locally checked; see [v115 evidence and limits](v115-vip-escort.md).
+Infection and the remaining all-mode work below are still queued.
 
 Priority symptoms from live play:
 
