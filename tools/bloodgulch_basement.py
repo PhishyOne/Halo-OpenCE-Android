@@ -53,8 +53,11 @@ def wall_render(poly, shader):
         tangent=unit(np.cross([0.,0.,1.],normal))
     else:tangent = unit(points[1]-points[0])
     binormal = np.cross(normal, tangent)
+    # Collision polygons face the carved air by their geometric normal.
+    # Halo renders clockwise fronts: reverse the render winding while
+    # retaining the inward lighting normals and UV basis.
     return Polygon([np.r_[p, normal, binormal, tangent,
-                           np.dot(p, tangent), np.dot(p, binormal)] for p in points], shader)
+                           np.dot(p, tangent), np.dot(p, binormal)] for p in points][::-1], shader)
 
 
 def build_geometry(tags, output,playtest=False):

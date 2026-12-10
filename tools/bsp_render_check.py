@@ -20,6 +20,14 @@ def check(tag):
                 ids=list(bsp.surfaces.STEPTREE[index])
                 if min(ids)<0 or max(ids)>=len(vertices):raise ValueError('Invalid render vertex index')
                 triangles[index]=vertices[ids,:3]
+                face=vertices[ids]
+                normal=np.cross(face[1,:3]-face[0,:3],face[2,:3]-face[0,:3])
+                length=np.linalg.norm(normal)
+                # Halo's D3DCULL_CCW draws clockwise fronts. Flat authored
+                # normals must oppose the geometric cross product; collision
+                # polygons use the opposite winding and cannot be copied as-is.
+                if length>1e-10 and np.dot(normal/length,face[:,3:6].mean(axis=0))>.9:
+                    raise ValueError(f'Render surface {index} faces away from its lighting normal')
     if any(t is None for t in triangles):raise ValueError('Render surface has no material')
     covered=set();count=0
     for cluster in bsp.clusters.STEPTREE:

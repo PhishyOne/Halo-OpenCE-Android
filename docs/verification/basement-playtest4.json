@@ -1,0 +1,16 @@
+{
+  "source_sha256": "a29c629adc62b54ff5327dcf2b69d4a85257fd4b9616622bb9316e47a03cda56",
+  "sha256": "e315b05fa6b8add5db0c1f0487e0812fad183a1c846e09afd8dbc2bff239d776",
+  "bytes": 108178364,
+  "render_triangles": 8995,
+  "changed_bytes": 1823,
+  "only_render_indices_hud_flags_and_checksum_changed": true,
+  "flipped_triangles": 895,
+  "restored_hud_bitmaps": 21,
+  "tests_passed": 27,
+  "subclusters": 71,
+  "hud_placements_before": 32,
+  "hud_placements_after": 113,
+  "engine_code_patched": false,
+  "android_acceptance_pending": true
+}
