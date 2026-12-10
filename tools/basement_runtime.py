@@ -18,6 +18,7 @@ for name in ('qemu','prefix','engine','map','survey','route','work'):
 parser.add_argument('--max-frames',type=int,default=6000)
 parser.add_argument('--route-queries',action='store_true')
 parser.add_argument('--mode-smoke',action='store_true')
+parser.add_argument('--walk-route',action='store_true')
 parser.add_argument('--variant',default='slayer')
 parser.add_argument('--query-abi',choices=('fastcall','cdecl'),default='fastcall',
                     help='v112 uses the i386 fastcall ABI; verify disassembly for another engine')
@@ -90,6 +91,14 @@ def controller(remote):
    (root/'route-queries.json').write_text(json.dumps(results,indent=2)+'\n')
    if not all(x['reachable'] for x in results):raise RuntimeError('An objective has no complete bot route')
    remote.breakpoint(bp,False);print('NATIVE_ROUTES_OK',flush=True);return
+  if args.walk_route:
+   phase='walk'
+   while waypoint<len(path) and np.linalg.norm((point-path[waypoint])[:2])<.22:waypoint+=1
+   if waypoint>=len(path):
+    print('FULL_WALK_ROUTE_OK',i,point.tolist(),flush=True)
+    (root/'traversal.json').write_text(json.dumps({'passed':True,'frames':i,'samples':samples},indent=2)+'\n')
+    remote.breakpoint(bp,False);return
+   target=path[waypoint];jump=target[2]-point[2]>.12 and i%30<3
   if phase=='approach':
    target=opening+.35*v
    if np.linalg.norm((point-target)[:2])<.18:phase='descend'

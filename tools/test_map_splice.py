@@ -1,5 +1,6 @@
 """Geometry regressions; no retail tags are embedded in these tests."""
 import sys
+import collections
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -162,3 +163,37 @@ def test_isolated_cut_debris_does_not_hide_real_open_edges():
     bad=discard_isolated_cut_slivers(shell+[Polygon([[5,0,0],[6,0,0],[5,1,0]],0)])
     with pytest.raises(ValueError,match='Open collision seam'):
         collision_arrays(SimpleNamespace(planes=[]),bad)
+
+
+def test_close_parallel_classifier_planes_keep_distinct_identities():
+    from splice_bsp import signed,LEAF
+    registry=SimpleNamespace(planes=[],carved_plane_ids=set())
+    a=box(center=(0,0,1),half=(1,1,1))
+    b=box(center=(0,0,1.0001),half=(1,1,1))
+    first=AirTree.register_box_planes(registry,a)
+    second=AirTree.register_box_planes(registry,b)
+    assert first[4]!=second[4]
+    faces=list(a.polygons(0))
+    for face,pid in zip(faces,first):face.plane=signed(pid|LEAF)
+    surfaces,*_=collision_arrays(registry,faces)
+    assert [x[0] for x in surfaces]==[signed(i|LEAF) for i in first]
+
+
+def test_sloped_entrance_and_level_landing_share_walkable_edges():
+    room=Box('room',np.array([0.,0.,1.]),np.eye(3),np.array([2.,2.,1.]))
+    start=np.array([-12.,0.,2.]);end=np.array([-2.45,0.,-.0001]);forward=unit(end-start);side=np.array([0.,1.,0.]);up=unit(np.cross(forward,side))
+    ramp=Box('ramp',(start+end)/2-forward*.225+up*.6,np.array([forward,side,up]),np.array([np.linalg.norm(end-start)/2+.225,.4,.6]))
+    landing=Box('landing',end+[.5975,0,.5999],np.eye(3),np.array([.6025,.42,.6]))
+    boxes=[room,ramp,landing];faces=[]
+    for i,b in enumerate(boxes):faces.extend(subtract_boxes(b.polygons(0),boxes[:i]+boxes[i+1:]))
+    from map_splice import discard_isolated_cut_slivers
+    faces=discard_isolated_cut_slivers(limit_collision_edges(split_t_junctions(faces)))
+    _,edges,_,_,_=collision_arrays(SimpleNamespace(planes=[]),faces)
+    walk={i for i,p in enumerate(faces) if polygon_normal(p.vertices)[2]>.7};adj=collections.defaultdict(set)
+    for *_,a,b in edges:
+     if a in walk and b in walk:adj[a].add(b);adj[b].add(a)
+    seen=set();todo=[next(iter(walk))]
+    while todo:
+     i=todo.pop()
+     if i not in seen:seen.add(i);todo.extend(adj[i]-seen)
+    assert seen==walk

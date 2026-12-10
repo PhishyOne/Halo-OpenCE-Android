@@ -33,11 +33,30 @@ behavior. `--mode-smoke --variant king` uses a scenario spawn fixture to check a
 loaded game; inspect its game.log for actual scoring. Each run needs an empty
 work directory and the same survey/BSP as its fixture cache.
 
-The original route passed at frame 1891 (63 seconds simulation) with no death:
-base shaft down, access tunnel, Longest, opposite tunnel, shaft up, surface exit.
-Final Android rendering, hotspot multiplayer and autonomous bots require the
-phone playtest; never infer those from the desktop checks.
+Qualification on the unchanged v112 i386 engine:
 
-Playtest limitation (2026-12-09): the full human route passes, but engine
-bot queries do not yet join both surface bases and the lower objective rooms.
-Use human players for the basement acceptance run. Bots are not qualified.
+- Full shaft/access/Longest/opposite-shaft route: passed, frame 1915.
+- Full down-ramp/Longest/opposite-up-ramp route: passed, frame 1634.
+- Complete native bot searches: both base flag stands to the lower hill, and
+  both lower rooms to each other, all passed.
+- Five autonomous bots in a 100-second native host run: three started upstairs
+  and reached the basement without a death; a bot held the lower King hill and
+  scored. This tests one host, not a second physical Android client.
+- Eighteen geometry/objective regression tests passed.
+
+New collision faces carry the exact classifier plane ID assigned before
+clipping and welding. Nearby parallel floor planes must not be inferred from
+welded coordinates. Near-level corridor floors join the donor floor without
+vertical navigation barriers. The sloping entrances end at the foot-height
+room boundary and connect to level landings through its raised outer ledge.
+
+For autonomous observation, `basement_bootstrap.py` writes private tag overrides
+for a separate bootstrap cache. Compile that with its override directory first,
+then the normal generated and private stock tags. Never ship these bootstrap
+overrides in the playtest map. `basement_bot_smoke.py --help` documents the
+bounded host run; it uses the engine's existing debug lobby, real network time
+and loopback addresses, and saves the player/bot logs and a report. Fixture
+aliases and ordinary inputs never change engine instructions or biped physics.
+
+Android rendering/performance, a second hotspot client, and full CTF/Oddball
+scoring still require the phone playtest.

@@ -80,12 +80,12 @@ def build_geometry(tags, output,playtest=False):
     floor = ray_floor(b, *donor_bases[0][:2], top=donor_bases[0][2]+.1)+translation[2]
     boxes=[]
     for i,(opening,room) in enumerate(zip(openings,rooms)):
-        bottom, top = floor-.08, opening[2]+.07
+        bottom, top = floor-.0002, opening[2]+.07
         boxes.append(Box(f'{i}_shaft', [*opening[:2],(bottom+top)/2],
                          np.array([u,v,w]), np.array([.55,.55,(top-bottom)/2]),3))
         start=np.array([*opening[:2],0.]); end=np.array([*room[:2],0.])
         forward=unit(end-start); side=np.array([-forward[1],forward[0],0.])
-        center=(start+end)/2; center[2]=floor+.5
+        center=(start+end)/2; center[2]=floor+.5099
         boxes.append(Box(f'{i}_access',[*center], np.array([forward,side,w]),
                          np.array([np.linalg.norm(end-start)/2+.5,.5,.51])))
     ramp_entries=[]
@@ -111,12 +111,26 @@ def build_geometry(tags, output,playtest=False):
                 if point_leaf(donor,test)==-1:far=middle
                 else:near=middle
             local_end=inside-np.array([direction*(near+far)/2,0.,0.]);local_end[2]=donor_floor
+            outer_end=rotation@local_end+translation
+            # The room has a 0.1-unit-high ledge extending outside its
+            # head-height wall. End the slope at the foot-level boundary,
+            # then carve a level landing through the ledge into the room.
+            foot=np.array([local_room[0],local_room[1],donor_floor+.02])
+            near,far=0.,12.
+            if point_leaf(donor,foot-[direction*far,0.,0.])!=-1:
+                raise ValueError('No foot-level outer room wall')
+            for _ in range(36):
+                middle=(near+far)/2
+                if point_leaf(donor,foot-[direction*middle,0.,0.])==-1:far=middle
+                else:near=middle
+            local_end=foot-np.array([direction*(near+far)/2,0.,0.])
+            local_end[2]=donor_floor-.0001
             end=rotation@local_end+translation
-            nominal=direction*np.dot(end-opening,u)
+            nominal=direction*np.dot(outer_end-opening,u)
             for extra in (0.,4.,-4.,8.,-8.,12.):
                 distance=nominal+extra
                 if distance<5:continue
-                start=end-direction*distance*u
+                start=outer_end-direction*distance*u
                 height=ray_floor(a,*start[:2],top=opening[2]+4.)
                 if height is None or height>opening[2]+.9:continue
                 start[2]=height
@@ -127,7 +141,9 @@ def build_geometry(tags, output,playtest=False):
             if up[2]<.8:raise ValueError('Ramp is too steep for normal pathfinding')
             center=(start+end)/2-forward*.225+up*.6
             boxes.append(Box(f'{i}_walk_in',center,np.array([forward,side,up]),
-                             np.array([np.linalg.norm(end-start)/2+.225,.65,.6])))
+                             np.array([np.linalg.norm(end-start)/2+.225,.4,.6])))
+            boxes.append(Box(f'{i}_landing',end+direction*.5975*u+[0.,0.,.5999],
+                             np.array([direction*u,direction*v,w]),np.array([.6025,.42,.6])))
             ramp_entries.append(start)
     b_transformed = list(transform(b,rotation,translation))
     plane_offset=len(blood.data.tagdata.collision_bsp.STEPTREE[0].planes.STEPTREE)
@@ -142,8 +158,16 @@ def build_geometry(tags, output,playtest=False):
     wall_shader=r'levels\b30\shaders\metal plate floor'
     wall_material=next(i for i,m in enumerate(donor.data.tagdata.collision_materials.STEPTREE)
                        if m.shader.filepath==wall_shader)+material_offset
+    # Preserve the exact classifier plane before clipping/welding. Nearby
+    # parallel floor planes can be closer than the endpoint weld tolerance;
+    # choosing a plane from the final vertex positions loses that identity.
+    from splice_bsp import AirTree,signed,LEAF
+    catalog=AirTree(blood,donor,rotation,translation)
     for i,box in enumerate(boxes):
+        plane_ids=catalog.register_box_planes(box)
         walls=list(box.polygons(wall_material))
+        for wall,plane_id in zip(walls,plane_ids):
+            wall.plane=signed(plane_id | LEAF)  # walls face into carved air
         walls=[part for p in walls for part in keep_solid_fragments(p,blood)]
         walls=[part for p in walls for part in keep_solid_fragments(p,donor,rotation,translation)]
         walls=subtract_boxes(walls,boxes[:i]+boxes[i+1:])

@@ -82,13 +82,17 @@ class AirTree:
         self.planes.append(np.array([0.,0.,1.,-.5]))
         self.nodes[0]=[len(self.planes)-1,bo,ao]
 
-    def carve(self,box):
+    def register_box_planes(self,box):
         plane_ids=[]
         for plane in box.planes:
-            matches=np.flatnonzero(np.max(np.abs(np.asarray(self.planes)-plane),axis=1)<EPS)
+            matches=np.flatnonzero(np.max(np.abs(np.asarray(self.planes)-plane),axis=1)<EPS) if self.planes else []
             if len(matches):index=int(matches[0])
             else:index=len(self.planes);self.planes.append(plane)
             plane_ids.append(index);self.carved_plane_ids.add(index)
+        return plane_ids
+
+    def carve(self,box):
+        plane_ids=self.register_box_planes(box)
         target_leaf=leaf(self.leaf_count);self.leaf_count+=1
         volume=[p.vertices for p in box.polygons(0)]
         def classifier():
