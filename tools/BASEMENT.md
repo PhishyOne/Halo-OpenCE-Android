@@ -14,7 +14,7 @@ python tools/bloodgulch_basement.py --tags PRIVATE/tags --output BUILD \
 invader-build -q -g custom -n -t BUILD/tags -t PRIVATE/tags \
   -o BUILD/bloodgulch_basement.map \
   levels/bloodgulch_basement/bloodgulch_basement
-python -m pytest -q tools/test_map_splice.py tools/test_basement_objectives.py
+python -m pytest -q tools/test_map_splice.py tools/test_basement_objectives.py tools/test_bsp_render.py
 ```
 
 The playtest profile includes physical climbable shafts in both original
@@ -60,3 +60,37 @@ aliases and ordinary inputs never change engine instructions or biped physics.
 
 Android rendering/performance, a second hotspot client, and full CTF/Oddball
 scoring still require the phone playtest.
+
+## Playtest 3 visibility correction
+
+The first phone test reported solid floors but broken-looking geometry after
+entering either lower entrance. Playtest 2's material writer grouped triangles
+by shader while its subcluster bounds still used input triangle order. Of 71
+subclusters, 58 contained triangles outside their declared bounds. A frustum
+test could therefore discard basement walls using unrelated surface bounds.
+
+The writer now uses material order for visibility bounds as well as surface
+indices. `bsp_render_check.py` rejects invalid material ranges, vertex indices,
+visibility references, out-of-bounds triangles and missing surface coverage.
+The builder runs it before serialization. All 8,995 triangles are covered by
+71 valid subclusters, and 20 geometry/objective/render-export tests pass. The
+old exported tag fails the new check. Collision BSP, render vertices and
+surface indices, leaf references and bot path flags are unchanged byte for
+byte; the existing native movement and bot evidence remains applicable.
+
+A real unchanged-v112 OpenGL render under QEMU/Mesa reproduced a sky leak
+through the first lower room's missing wall in the old cache. The same view
+in the corrected cache draws that wall, with floor and wall textures present.
+These are inspected rendered frames, not null-renderer movement results.
+Rendering under this emulator is very slow; the six-direction run was stopped
+after saving the comparison view. Full rendered-route and physical Android
+acceptance are still pending. `basement_runtime.py --render` captures movement
+frames; `--render-smoke` captures ordinary look directions at a fixture start.
+Both require working SDL offscreen OpenGL and matching 32-bit driver libraries.
+
+The screenshot's respawn message alone is not a collision diagnosis: the HUD
+uses it whenever a player has no unit and an expired timer. Both prior native
+host logs show slots 0, 1, 2, 3 and 5 alive, then dead, then alive again. Whether
+the phone HUD message represented a persistent respawn failure is unconfirmed.
+No APK or playlist change is needed for this map-only correction. Every LAN
+participant must import the same replacement map.

@@ -49,3 +49,11 @@ segments, new cue symbol, byte-exact menu fonts and app icon.
 The file is available but was not installed on the phone. Real microphone
 audibility, echo and multi-phone sound acceptance still need the next physical
 playtest. Each receiver needs v113 to synthesize the new radio effects.
+
+
+## Phone feedback
+
+Chris reports the microphone worked great in the phone playtest. The map failed
+visually after entering the basement; see tools/BASEMENT.md for the separate
+map-only correction. Specific overlapping-speaker cue acceptance remains
+unconfirmed. No audio change was made in response to the map failure.

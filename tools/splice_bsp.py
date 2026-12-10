@@ -347,6 +347,9 @@ def fill_bsp(blood,donor,render,collision,boxes,survey):
         bsp.collision_materials.STEPTREE.append(copy.deepcopy(material))
     by_shader=defaultdict(list)
     for poly in render:by_shader[poly.material].append(poly)
+    # Surface indices below are assigned in material order. Visibility bounds
+    # must describe that same order, including triangles added by carving.
+    render=[poly for polys in by_shader.values() for poly in polys]
     del bsp.surfaces.STEPTREE[:];del bsp.lightmaps.STEPTREE[:]
     bsp.lightmaps.STEPTREE.append();lm=bsp.lightmaps.STEPTREE[0];lm.bitmap_index=-1
     groups=[]

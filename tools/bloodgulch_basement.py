@@ -302,6 +302,8 @@ if __name__=='__main__':
         from splice_bsp import fill_bsp
         blood,donor,render,collision,boxes,survey=result
         tree,status=fill_bsp(*result)
+        from bsp_render_check import check
+        status['render_bounds']=check(blood)
         output=args.output/'tags'/'levels'/'bloodgulch_basement'
         output.mkdir(parents=True,exist_ok=True)
         blood.serialize(filepath=output/'bloodgulch_basement.scenario_structure_bsp',temp=False,backup=False)

@@ -19,6 +19,8 @@ parser.add_argument('--max-frames',type=int,default=6000)
 parser.add_argument('--route-queries',action='store_true')
 parser.add_argument('--mode-smoke',action='store_true')
 parser.add_argument('--walk-route',action='store_true')
+parser.add_argument('--render',action='store_true',help='Use the real renderer and save route frames; needs OpenGL and SDL video support')
+parser.add_argument('--render-smoke',action='store_true',help='Capture six ordinary look directions from a fixture start')
 parser.add_argument('--variant',default='slayer')
 parser.add_argument('--query-abi',choices=('fastcall','cdecl'),default='fastcall',
                     help='v112 uses the i386 fastcall ABI; verify disassembly for another engine')
@@ -34,9 +36,10 @@ survey=json.loads(args.survey.read_text());path=np.array(json.loads(args.route.r
 if len(path)<2:raise ValueError('A route needs at least two points')
 symbols={fields[-1]:int(fields[0],16) for line in subprocess.check_output(['nm',str(game)],text=True).splitlines() if len(fields:=line.split())==3}
 r=np.array(survey['rotation']);u=r[:,0];v=r[:,1];opening=np.array(survey['openings'][0]);floor=survey['donor_floor']
-(root/'init.txt').write_text('debug_no_drawing 1\ngame_variant '+args.variant+'\nmap_name custom_maps\\'+args.map.stem+'\n')
+(root/'init.txt').write_text(('' if args.render or args.render_smoke else 'debug_no_drawing 1\n')+'game_variant '+args.variant+'\nmap_name custom_maps\\'+args.map.stem+'\n')
 
 def controller(remote):
+ if args.render or args.render_smoke:remote.sock.settimeout(300)
  def read(address,size):
   response=remote.command(f'm{address:x},{size:x}')
   if response.startswith('E'):raise RuntimeError('Cannot read '+hex(address)+': '+response)
@@ -45,7 +48,7 @@ def controller(remote):
   if remote.command(f'M{address:x},{len(data):x}:'+data.hex())!='OK':raise RuntimeError('Write rejected')
  def ptr(address):return struct.unpack('<I',read(address,4))[0]
  bp=symbols['network_test_update'];remote.breakpoint(bp)
- samples=[];phase='approach';lastphase=None;firsthandle=None;waypoint=0
+ samples=[];phase='approach';lastphase=None;firsthandle=None;waypoint=0;render_frame=0
  for i in range(args.max_frames):
   if i:remote.breakpoint(bp,False);remote.command('s');remote.breakpoint(bp)
   reply=remote.command('c')
@@ -60,6 +63,14 @@ def controller(remote):
   if handle!=firsthandle:raise RuntimeError('Player respawned')
   headers=ptr(symbols['object_header_data']);objects=ptr(headers+52);datum=ptr(objects+(handle&65535)*12+8)
   point=np.array(struct.unpack('<3f',read(datum+12,12)));pitch=0.;jump=False
+  if args.render_smoke:
+   write(control+16+12,struct.pack('<2f',(render_frame//5)*(math.pi/3),0.))
+   write(symbols['test_input_pressed'],struct.pack('<I',0))
+   if render_frame%5==0:print('RENDER_FRAME',render_frame,point.tolist(),flush=True)
+   render_frame+=1
+   if render_frame>=30:
+    remote.breakpoint(bp,False);print('RENDER_SMOKE_OK',flush=True);return
+   continue
   if args.mode_smoke:
    write(symbols['test_input_pressed'],struct.pack('<I',1<<6))  # ordinary X/use
    if i%30==0:print('MODE_FRAME',i,point.tolist(),flush=True)
@@ -135,6 +146,11 @@ def controller(remote):
  raise RuntimeError('Route exceeded frame budget')
 
 os.environ.update(HALO_NET_ONLINE='false',HALO_UPDATE_AUTO='false',HALO_NO_AUDIO='1',HALO_NULL_RENDERER='1',HALO_NETWORK_TEST='log',HALO_TEST_INPUT='fixture',HALO_DATA_ROOT=str(root),HALO_SAVE_ROOT=str(root/'save'),HALO_FIXED_STEP='1',SDL_AUDIODRIVER='dummy',SDL_VIDEODRIVER='offscreen')
+if args.render or args.render_smoke:
+ os.environ.pop('HALO_NULL_RENDERER',None)
+ (root/'frames').mkdir()
+ os.environ.update(HALO_SCREENSHOT_DIR=str(root/'frames'),HALO_SCREENSHOT_EVERY='1',
+                   HALO_DISPLAY_MODE='windowed',HALO_WINDOW_SIZE='640x480')
 with (root/'game.log').open('w') as log:
  p=launch(args.qemu.resolve(),args.prefix.resolve(),game,[],log,controller)
  # This bounded test has completed; stop our emulator, without delivering a
