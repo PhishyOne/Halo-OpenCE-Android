@@ -141,13 +141,13 @@ public class LauncherActivity extends Activity {
         if (dataRoot != null && gameProcessStatus() == 0) {
             try {
                 int retired = LegacyRoyaleCleanup.runOnce(dataRoot);
-                if (retired > 0) android.widget.Toast.makeText(this,
+                if (retired > 0) HaloNotice.makeText(this,
                     "Removed " + retired + " old Royale maps from selection. Recoverable copies kept.",
-                    android.widget.Toast.LENGTH_LONG).show();
+                    HaloNotice.LENGTH_LONG).show();
             } catch (java.io.IOException unavailable) {
                 android.util.Log.w("HaloMaps", "Old Royale cleanup could not finish", unavailable);
-                android.widget.Toast.makeText(this, "Old Royale cleanup could not finish. Close and reopen Halo to retry.",
-                    android.widget.Toast.LENGTH_LONG).show();
+                HaloNotice.makeText(this, "Old Royale cleanup could not finish. Close and reopen Halo to retry.",
+                    HaloNotice.LENGTH_LONG).show();
             }
         }
         passOnHardwareId();
