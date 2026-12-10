@@ -37,6 +37,8 @@ void voice_audio_forget_all(void);
 /* whether a speaker's voice is playing now */
 int voice_audio_speaking(int speaker);
 void voice_audio_set_volume(float volume);
+/* Local PTT keying state, after microphone readiness/policy checks. */
+void voice_audio_ptt(int transmitting);
 /* (dsound_sdl.c, on the audio thread) the voices added to the output
 (stereo, 48 kHz) */
 void voice_audio_mix(float *output, unsigned long frames);

@@ -942,6 +942,7 @@ void network_voice_update(
 	{
 		voice_audio_microphone(FALSE);
 		voice_microphone_wanted = FALSE;
+		voice_audio_ptt(FALSE);
 		return;
 	}
 	/* (a client says it hears voices) */
@@ -958,7 +959,10 @@ void network_voice_update(
 	push_to_talk = chat && !csstrcmp(chat, "push_to_talk");
 	held = push_to_talk && held && !console_is_active() && !network_chat_typing();
 	voice_microphone_wanted = voice_may_talk() && (open_mic || held);
-	voice_audio_microphone(voice_microphone_wanted);
+	{
+		boolean ready = voice_audio_microphone(voice_microphone_wanted);
+		voice_audio_ptt(held && voice_microphone_wanted && ready);
+	}
 	while (voice_microphone_wanted && voice_audio_read_frame(frame))
 	{
 		boolean talk = held;

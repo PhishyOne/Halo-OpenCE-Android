@@ -19,6 +19,7 @@ one's redundancy (Opus's in-band FEC), or by concealment.
 #include "sdl_platform.h"
 #include "port_config.h"
 #include "voice_audio.h"
+#include "voice_radio.h"
 #include "../../third_party/opus/include/opus.h"
 
 #include <SDL3/SDL.h>
@@ -28,7 +29,7 @@ one's redundancy (Opus's in-band FEC), or by concealment.
 #include <stdlib.h>
 #include <string.h>
 
-#define VOICE_RATE 48000
+#define VOICE_RATE VOICE_RADIO_RATE
 /* a speaker's buffer, and how much it holds before it plays */
 #define VOICE_RING_SAMPLES (VOICE_RATE / 2)
 #define VOICE_PREBUFFER_SAMPLES (3 * VOICE_FRAME_SAMPLES)
@@ -47,6 +48,7 @@ stalled must not talk late) */
 
 struct voice_slot
 {
+	struct voice_radio radio;
 	BOOL used;
 	int speaker;
 	OpusDecoder *decoder;
@@ -68,6 +70,7 @@ struct voice_slot
 static pthread_mutex_t voice_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct voice_slot voice_slots[VOICE_SLOTS];
 static float voice_volume = 1.0f;
+static struct voice_radio voice_local_radio;
 
 /* the microphone (under voice_lock: the opening thread sets it) */
 static SDL_AudioStream *microphone;
@@ -356,6 +359,8 @@ static struct voice_slot *voice_slot_for(int speaker, BOOL create)
 	{
 		opus_decoder_ctl(oldest->decoder, OPUS_RESET_STATE);
 	}
+	memset(&oldest->radio, 0, sizeof(oldest->radio));
+	oldest->radio.random = (uint32_t)speaker + UINT32_C(0x91e10da5);
 	oldest->used = TRUE;
 	oldest->speaker = speaker;
 	oldest->sequenced = FALSE;
@@ -457,8 +462,11 @@ void voice_audio_play(int speaker, unsigned short sequence, const unsigned char 
 		}
 	}
 	pthread_mutex_lock(&voice_lock);
-	if (slot->used && slot->speaker == speaker)
+	if (slot->used && slot->speaker == speaker && total > 0)
+	{
+		voice_radio_set(&slot->radio, TRUE);
 		voice_slot_put(slot, samples, total);
+	}
 	pthread_mutex_unlock(&voice_lock);
 }
 
@@ -488,6 +496,7 @@ void voice_audio_forget_all(void)
 		voice_slots[index].count = 0;
 		voice_slots[index].playing = FALSE;
 	}
+	memset(&voice_local_radio, 0, sizeof(voice_local_radio));
 	pthread_mutex_unlock(&voice_lock);
 }
 
@@ -509,11 +518,26 @@ void voice_audio_set_volume(float volume)
 	voice_volume = volume < 0.0f ? 0.0f : volume > 2.0f ? 2.0f : volume;
 }
 
+void voice_audio_ptt(int transmitting)
+{
+	pthread_mutex_lock(&voice_lock);
+	voice_radio_set(&voice_local_radio, transmitting);
+	pthread_mutex_unlock(&voice_lock);
+}
+
 void voice_audio_mix(float *output, unsigned long frames)
 {
 	int index;
+	unsigned long cue_frame;
+	Uint64 now = SDL_GetTicks();
 
 	pthread_mutex_lock(&voice_lock);
+	for (cue_frame = 0; cue_frame < frames; cue_frame++)
+	{
+		float cue = voice_radio_sample(&voice_local_radio) * voice_volume;
+		output[cue_frame * 2] += cue;
+		output[cue_frame * 2 + 1] += cue;
+	}
 	for (index = 0; index < VOICE_SLOTS; index++)
 	{
 		struct voice_slot *slot = &voice_slots[index];
@@ -522,14 +546,25 @@ void voice_audio_mix(float *output, unsigned long frames)
 
 		if (!slot->used)
 			continue;
-		if (!slot->playing && slot->count >= VOICE_PREBUFFER_SAMPLES)
+		/* Wait through packet jitter; close the radio only after queued
+		   speech drains. Very short transmissions still play their samples. */
+		if (!slot->playing && (slot->count >= VOICE_PREBUFFER_SAMPLES ||
+			(slot->count && now - slot->heard_ms >= VOICE_RADIO_IDLE_MS)))
 			slot->playing = TRUE;
-		if (!slot->playing)
-			continue;
+		if (!slot->count && now - slot->heard_ms >= VOICE_RADIO_IDLE_MS)
+			voice_radio_set(&slot->radio, FALSE);
 		/* (equal power: both sides at the gain when centred) */
 		angle = (slot->pan + 1.0f) * 0.25f * 3.14159265f;
 		left = slot->gain * voice_volume * cosf(angle) * 1.41421356f;
 		right = slot->gain * voice_volume * sinf(angle) * 1.41421356f;
+		for (cue_frame = 0; cue_frame < frames; cue_frame++)
+		{
+			float cue = voice_radio_sample(&slot->radio);
+			output[cue_frame * 2] += cue * left;
+			output[cue_frame * 2 + 1] += cue * right;
+		}
+		if (!slot->playing)
+			continue;
 		count = (unsigned long)slot->count < frames ? (unsigned long)slot->count : frames;
 		/* (the gains glide to their new values over the chunk) */
 		step_left = count ? (left - slot->left) / (float)count : 0.0f;

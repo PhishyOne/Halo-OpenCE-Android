@@ -16,7 +16,7 @@ def generated(fault=False):
         ('held.inc',function(read('port/linux/src/xinput_sdl.c'),'halo_push_to_talk_held')))
 
 @pytest.mark.parametrize('case',['touch-release','open-to-manual','menus','keyboard-controller',
-    'host-policy','chat-console','session','tap-stretch'])
+    'host-policy','chat-console','session','tap-stretch','radio-cues'])
 def test_voice_input(case):
     status,output=run(build('voice_input',generated()),case)
     assert status==0,output

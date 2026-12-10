@@ -17,6 +17,7 @@ typedef unsigned short WORD;
 static int menu_active,playing=1,cinematic,keyboard,controller,network=1,allowed=1;
 static const char *chat="push_to_talk";
 static int writes,capture,packets,frames,console,typing;
+static int radio_active,radio_opens,radio_closes,mic_ready=1;
 static unsigned long now=1000,voice_settings_heard_at=1000,voice_hello_at=1000,voice_open_mic_until,voice_talked_at;
 static int voice_session,voice_settings_heard=1,voice_microphone_wanted,voice_talked;
 static int voice_muted[VOICE_MACHINES];
@@ -54,7 +55,8 @@ static void voice_host_update(void){}
 static void voice_machine_name(int i,wchar_t *name){(void)i;name[0]=0;}
 static int voice_may_talk(void){return allowed;}
 static void voice_audio_set_volume(float v){(void)v;}
-static int voice_audio_microphone(int open){capture=open;return open;}
+static int voice_audio_microphone(int open){capture=open;return open&&mic_ready;}
+static void voice_audio_ptt(int active){if(active!=radio_active){if(active)radio_opens++;else radio_closes++;}radio_active=active;}
 static void voice_end_session(void){capture=voice_microphone_wanted=0;}
 static int voice_audio_read_frame(float *f){(void)f;return frames++==0;}
 static float voice_audio_level(float *f){(void)f;return 1.f;}
@@ -100,6 +102,14 @@ int main(int argc,char **argv){
   int32_t read[7];touch_state[6]=1<<17;host_touch_read(read);CHECK(read[6]&(1<<17),"voice bit lost");
   touch_state[6]=0;touch_pressed_ns[0]=now_ns()-1000;host_touch_read(read);
   CHECK((read[6]&1)&&!(read[6]&(1<<17)),"voice release inherited gamepad tap stretching");
+ }else if(!strcmp(name,"radio-cues")){
+  keyboard=1;tick();CHECK(radio_opens==1&&radio_active,"PTT did not key the radio");
+  tick();CHECK(radio_opens==1,"held PTT repeated its start cue");
+  keyboard=0;tick();CHECK(!capture&&radio_closes==1,"release did not close capture and radio");
+  keyboard=1;mic_ready=0;tick();CHECK(radio_opens==1,"failed microphone keyed the radio");
+  mic_ready=1;allowed=0;tick();CHECK(radio_opens==1,"host denial keyed the radio");
+  allowed=1;tick();CHECK(radio_opens==2,"ready microphone did not start PTT");
+  voice_settings_heard=0;tick();CHECK(!capture&&!radio_active&&radio_closes==2,"lost policy kept radio open");
  }else CHECK(0,"unknown case");
  return 0;
 }
