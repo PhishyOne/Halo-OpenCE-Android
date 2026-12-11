@@ -2041,7 +2041,18 @@ static void main_revert_map_private(
 {
 	/* (a network client never reverts on its own: its game is the host's) */
 	if (main_coop_host())
-		main_coop_host_revert();
+	{
+		/* port: a confirmed manual revert is independent of automatic
+		failure-loop throttling, but must still match the current roster. */
+		if (network_coop_checkpoint_available())
+		{
+			long now = game_time_get();
+
+			game_state_revert();
+			network_coop_reverted(now);
+			ui_widgets_disable_pause_game(30);
+		}
+	}
 	else if (game_connection() != _game_connection_network_client)
 	{
 		game_state_revert();
@@ -2927,6 +2938,15 @@ static void main_initialize_time(
 static void main_reset_map_private(
 	void)
 {
+	/* port: a co-op restart reloads the round for every machine, never
+	just this machine's simulation. The menu queued it after confirmation. */
+	if (network_coop_active())
+	{
+		if (main_coop_host() && !network_game_server_port_cooperative_restart())
+			display_error_text_deferred(L"The co-op level could not restart.\r\nReturn to the lobby and try again.", NONE);
+		main_globals.reset_map = FALSE;
+		return;
+	}
 	if (!game_time_get_paused())
 	{
 		scenario_switch_structure_bsp(0);

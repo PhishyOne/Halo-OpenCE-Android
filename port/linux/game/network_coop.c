@@ -2179,6 +2179,12 @@ boolean network_coop_wipe_reverts(
 	return TRUE;
 }
 
+boolean network_coop_checkpoint_available(
+	void)
+{
+	return coop_host() && game_state_port_saved_game_valid() && checkpoint_players_match();
+}
+
 /* A network game on a campaign scenario with no game engine. Checking the
 scenario matters: the main menu's scene keeps running while a network game
 is set up, also with no game engine, and it is not co-op. */

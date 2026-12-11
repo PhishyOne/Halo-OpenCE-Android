@@ -467,6 +467,7 @@ symbols in this file:
 #include "networking/network_game_ui.h"
 #include "networking/network_messages.h"
 #include "networking/network_server_manager.h"
+#include "network_coop.h" /* port: shared campaign restart authority */
 #include "networking/network_server_manager_internal.h"
 #include "networking/network_server_message_handler.h"
 #include "network_link.h" /* port: port/linux/game/network_link.c */
@@ -4629,6 +4630,23 @@ void network_game_server_port_cooperative_won(
 	on its scoreboard (game_engine.c); co-op has neither, and every machine
 	was left on the level's last screen. */
 	network_game_server_reset_to_pregame(server);
+}
+
+/* port: the host's confirmed RESTART LEVEL uses the normal reliable round
+transition, retaining the current level and connected machines. The victory
+bookkeeping belongs to main_won_map_private, which this path never calls. */
+boolean network_game_server_port_cooperative_restart(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+
+	if (!server || server->state != _network_game_server_state_ingame || !network_coop_active())
+		return FALSE;
+	network_game_server_port_cooperative_won(NULL);
+	if (server->state != _network_game_server_state_pregame)
+		return FALSE;
+	network_game_server_port_countdown_begin(server, 0);
+	return TRUE;
 }
 
 /* port: reapply the co-op settings after a won round, since the playlist

@@ -912,6 +912,7 @@ symbols in this file:
 #include "bungie_net/network/transport.h"
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "cseries/errors.h"
+#include "game/game.h" /* port: host authority for campaign confirmations */
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "interface/marketing_and_strategic_business_development.h"
@@ -1993,9 +1994,24 @@ static boolean pause_game_restart_at_checkpoint(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
-	/* port: in co-op this would revert only this machine */
+	/* port: only the host may rewind the group's compatible checkpoint. */
 	if (network_coop_active())
-		return FALSE;
+	{
+		if (game_connection() != _game_connection_network_server)
+		{
+			display_error_text_deferred(L"Only the host can revert\r\nthe co-op checkpoint.", NONE);
+			return TRUE;
+		}
+		if (!network_coop_checkpoint_available())
+		{
+			display_error_text_deferred(L"There is no saved checkpoint\r\nfor the current co-op team.\r\nChoose RESTART LEVEL instead.", NONE);
+			return TRUE;
+		}
+		main_revert_map();
+		ui_widgets_close_all();
+		*widget_deleted = TRUE;
+		return TRUE;
+	}
 	main_revert_map();
 	return TRUE;
 }
@@ -2005,9 +2021,19 @@ static boolean pause_game_restart_level(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
-	/* port: in co-op this would restart only this machine */
+	/* port: queue the host's shared round reload outside widget dispatch. */
 	if (network_coop_active())
-		return FALSE;
+	{
+		if (game_connection() != _game_connection_network_server)
+		{
+			display_error_text_deferred(L"Only the host can restart\r\nthe co-op level.", NONE);
+			return TRUE;
+		}
+		main_reset_map();
+		ui_widgets_close_all();
+		*widget_deleted = TRUE;
+		return TRUE;
+	}
 	main_reset_map();
 	return TRUE;
 }

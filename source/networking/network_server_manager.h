@@ -94,6 +94,9 @@ void network_game_server_port_set_settings(
 multiplayer; the next round is on next_map (NULL repeats the level). */
 void network_game_server_port_cooperative_won(
 	char const *next_map);
+/* port: replay the current co-op level for the connected group, then start
+as soon as the machines are ready. Does not mark a campaign level completed. */
+boolean network_game_server_port_cooperative_restart(void);
 /* port: co-op server settings: the difficulty, sent to clients, and the
 most players a co-op game starts with (Server Setup sets its own) */
 void network_game_server_port_set_cooperative(

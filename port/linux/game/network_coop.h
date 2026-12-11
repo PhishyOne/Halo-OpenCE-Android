@@ -49,6 +49,9 @@ boolean network_coop_active(void);
 void network_coop_checkpoint_saved(void);
 /* main.c: host team-wipe policy, including checkpoint roster compatibility. */
 boolean network_coop_wipe_reverts(void);
+/* An explicit host pause-menu revert needs a saved checkpoint with the
+current players and machine assignments, independently of team-wipe policy. */
+boolean network_coop_checkpoint_available(void);
 /* whether the players collide with each other: FALSE in a co-op game whose
 host set Server Setup's PLAYER COLLISIONS off (bipeds.c, collisions.c) */
 boolean network_coop_player_collisions(void);
