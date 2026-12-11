@@ -2425,6 +2425,21 @@ as it is) */
 	}
 }
 
+/* A reliable snapshot may confirm a living co-op player whose local copy
+already died. Reusing that corpse cannot restore its player binding. Replace
+the replica through the normal delete/create path, preserving its inventory;
+do not clear death flags on a partially torn-down unit. */
+static boolean distributed_client_recreate_coop_unit(
+	struct object_datum const *existing,
+	struct distributed_object_change const *change)
+{
+	return network_coop_active() &&
+		distributed_player_is_local(distributed_player_from_byte(change->owner_player_index)) &&
+		TEST_FLAG(_object_mask_unit, existing->object.type) &&
+		TEST_FLAG(existing->object.damage_flags, _object_dead_bit) &&
+		!TEST_FLAG(change->flags, _distributed_object_dead_bit);
+}
+
 static void distributed_client_create(
 	struct distributed_object_change const *change)
 {
@@ -2452,7 +2467,8 @@ static void distributed_client_create(
 		before: the same object, where the host has it (unless carried, or
 		this machine's own) */
 		if (existing_index == change->object_index && existing &&
-			existing->definition_index == change->definition_index)
+			existing->definition_index == change->definition_index &&
+			!distributed_client_recreate_coop_unit(existing, change))
 		{
 			objects_client_has[absolute_index] = existing_index;
 			if (!TEST_FLAG(change->flags, _distributed_object_carried_bit) &&

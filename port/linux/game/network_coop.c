@@ -1573,7 +1573,8 @@ static boolean client_watch_host_from_behind(
 static void client_host_camera_set(
 	boolean host_camera)
 {
-	if (coop_presentation.host_camera == host_camera)
+	if (coop_presentation.host_camera == host_camera &&
+		(*director_camera_scripted != FALSE) == host_camera)
 		return;
 	coop_presentation.host_camera = host_camera;
 	director_script_camera(host_camera);
@@ -3054,6 +3055,11 @@ void network_coop_client_tick(
 	if (!coop_client())
 		return;
 	client_play_presentation();
+	/* A respawn can arrive between presentation packets. Release the host
+	view as soon as this machine has something to watch, even if no newer
+	presentation arrived this tick. A scripted cinematic still owns it. */
+	if (!coop_presentation.cinematic_started && !coop_spectate_nothing_to_watch(0))
+		client_host_camera_set(FALSE);
 	players_vitality_keep();
 	if (game_time_get() - coop_presentation.heard_time > PRESENTATION_SILENCE_TICKS)
 	{

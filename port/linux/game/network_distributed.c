@@ -63,6 +63,7 @@ machine (their datum identifiers need not be).
 #include "game/game.h"
 #include "game/game_globals.h"
 #include "game/players.h"
+#include "camera/observer.h"
 #include "game/game_engine.h"
 #include "main/main.h"
 #include "game/player_queues_new.h"
@@ -2623,6 +2624,32 @@ static void distributed_apply_predictions(
 	}
 }
 
+/* The player datum and the local controls must agree on the host's unit.
+Checkpoint restoration can leave the datum attached while controls still
+refer to the old life. Repair only that mismatch, not every live update. */
+static void distributed_client_attach_unit(
+	long player_index,
+	long unit_index)
+{
+	struct player_datum *player = player_get(player_index);
+	long previous_unit_index = distributed_living_unit(player);
+
+	if (player->unit_index != unit_index)
+	{
+		if (player->unit_index != NONE)
+			network_player_detach_unit(player_index);
+		network_player_attach_unit(player_index, unit_index);
+		if (previous_unit_index != NONE && previous_unit_index != unit_index)
+			unit_kill(previous_unit_index);
+	}
+	else if (network_coop_active() && player->local_player_index != NONE &&
+		player_control_get_unit_index(player->local_player_index) != unit_index)
+	{
+		player_control_new_unit(player->local_player_index, unit_index);
+		observer_obsolete_position(player->local_player_index);
+	}
+}
+
 /* (a client) the host's word on a player's unit */
 static void distributed_handle_unit_state(
 	struct distributed_unit_state const *state)
@@ -2683,16 +2710,7 @@ static void distributed_handle_unit_state(
 		network_objects_client_watch_coop_unit(state->unit_index, available);
 	if (!available)
 		return;
-	if (player->unit_index != state->unit_index)
-	{
-		if (player->unit_index != NONE)
-			network_player_detach_unit(player_index);
-		network_player_attach_unit(player_index, state->unit_index);
-		/* (a unit of a life this machine missed the end of, no player's
-		now: unit_kill_no_statistics is for players' units only) */
-		if (unit_index != NONE && unit_index != state->unit_index)
-			unit_kill(unit_index);
-	}
+	distributed_client_attach_unit(player_index, state->unit_index);
 	unit_index = state->unit_index;
 	/* the seat it rides: a client's own player's, once it has ridden
 	otherwise for longer than its prediction takes to reach the host and
