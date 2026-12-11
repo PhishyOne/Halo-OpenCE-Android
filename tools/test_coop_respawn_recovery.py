@@ -27,23 +27,33 @@ def generated(fault=None):
 
 
 class CoopRespawnRecovery(unittest.TestCase):
-    def run_cases(self, fault=None, cases=CASES, expected=0):
+    def run_cases(self, fault=None, cases=CASES, expected=0, fixture="coop_respawn_recovery", code=None):
         compiler = os.environ.get('CC') or shutil.which('cc')
         self.assertTrue(compiler)
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
-            (work / 'under_test.inc').write_text(generated(fault)[0][1])
+            (work / 'under_test.inc').write_text(code if code is not None else generated(fault)[0][1])
             binary = work / 'recovery'
             compilation = subprocess.run([compiler, '-std=gnu99', '-Wall', '-Werror', '-Wno-unused-function',
                             '-Wno-unused-variable', '-Wno-misleading-indentation',
                             '-I', str(ROOT / 'tools/harness/include'), '-I', str(work),
-                            str(ROOT / 'tools/harness/tests/coop_respawn_recovery.c'), '-o', str(binary)],
+                            str(ROOT / 'tools/harness/tests' / (fixture + '.c')), '-o', str(binary)],
                            capture_output=True, text=True)
             self.assertEqual(0, compilation.returncode, compilation.stderr)
             for case in cases:
                 with self.subTest(case=case, fault=fault):
                     result = subprocess.run([str(binary), case], capture_output=True, text=True)
                     self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
+
+    def test_director(self):
+        code = function(read('source/camera/director.c'), 'director_choose_camera_game')
+        self.run_cases(cases=('stale_script', 'vehicle', 'cinematic', 'dead', 'respawn', 'healthy', 'debug'),
+                       fixture='coop_respawn_camera', code=code)
+
+    def test_old_director_callback_fails(self):
+        code = function(read('source/camera/director.c'), 'director_choose_camera_game')
+        code = mutated(code, ' ||\n\t\t\t\tdirector->camera_proc == (director_camera_update_proc)scripted_camera_update', '')
+        self.run_cases(cases=('stale_script',), expected=1, fixture='coop_respawn_camera', code=code)
 
     def test_recovery(self):
         self.run_cases()

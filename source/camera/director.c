@@ -768,7 +768,10 @@ static void director_choose_camera_game(
 				if (watched_unit_index != NONE)
 					coop_spectate_camera((struct dead_camera *)director->camera_data);
 			}
-			else if (director->camera_proc == (director_camera_update_proc)dead_camera_update)
+			/* port: a restored live player may still have the old host-view
+			callback after scripted ownership ended. Restore its own perspective. */
+			else if (director->camera_proc == (director_camera_update_proc)dead_camera_update ||
+				director->camera_proc == (director_camera_update_proc)scripted_camera_update)
 			{
 				director_choose_game_perspective(local_player_index, TRUE);
 			}

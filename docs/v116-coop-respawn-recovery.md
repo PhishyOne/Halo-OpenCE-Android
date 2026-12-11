@@ -22,7 +22,10 @@ reset input or look direction. Camera ownership compares its actual scripted
 state with its cached network state. Outside a cinematic, an available view
 releases the host camera each client tick, including ticks without a new
 presentation packet. Scripted cinematics and the no-survivor joining camera
-remain protected; the existing silence fallback remains.
+remain protected; the existing silence fallback remains. The camera director
+also restores the live player perspective if scripted ownership has ended
+but the selected callback still renders the old scripted host view. This
+preserves vehicle perspectives and deliberate debug cameras.
 
 Protocol 72 and HLP8 are unchanged: this corrects local application of existing
 host messages, with no packet or shared simulation-rule change. All group
@@ -35,7 +38,9 @@ including the full object-create/reuse function, against a deterministic fake
 client world. Sixteen cases cover corpse replacement then attachment, stable
 healthy updates, host corpse, remote/unowned/non-unit objects, multiplayer,
 failed allocation, stale controls, camera-cache disagreement, respawn between
-presentation packets, cinematics, joining, silence and host exclusion. Five
+presentation packets, cinematics, joining, silence and host exclusion. Seven director cases also cover that stale callback, vehicle perspective,
+active cinematics, legitimate death spectating, ordinary respawn, healthy
+first-person and debug views. Six
 negative controls restore each old fault or remove cinematic protection;
 each must fail its corresponding behavior assertion. The original reuse
 branch fails the corpse recovery case.
