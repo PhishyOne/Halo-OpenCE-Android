@@ -74,7 +74,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Confirm packaged game source remains unchanged
-        run: git diff --exit-code 0e4eb3f1d017fc2098323f2f789d57c25e5f3047 HEAD -- source port configure.py tools/android_build.py tools/linux_build.py tools/web_build.py tools/ci_build.py
+        run: git -c safe.directory="$PWD" diff --exit-code 0e4eb3f1d017fc2098323f2f789d57c25e5f3047 HEAD -- source port configure.py tools/android_build.py tools/linux_build.py tools/web_build.py tools/ci_build.py
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
