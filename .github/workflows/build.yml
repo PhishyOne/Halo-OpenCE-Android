@@ -69,7 +69,7 @@ jobs:
       - name: Install strict 32-bit test compiler
         run: |
           printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
-          pacman -Syu --noconfirm --needed clang lld python python-pytest lib32-glibc lib32-gcc-libs
+          pacman -Syu --noconfirm --needed git clang lld python python-pytest lib32-glibc lib32-gcc-libs
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
