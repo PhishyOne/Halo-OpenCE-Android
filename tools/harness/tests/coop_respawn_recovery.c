@@ -54,10 +54,10 @@ static int distributed_client_own_object(long h){(void)h;return TRUE;}
 static void distributed_client_apply_change(long h,struct distributed_object_change const *c){(void)h;(void)c;applies++;}
 /* Existing delete/create primitives model reference cleanup and allocation failure. */
 static void distributed_client_delete(long h){(void)h;deletes++;header.identifier=0;player.unit_index=controls[0]=NONE;}
-static void object_delete_immediately(long h){(void)h;header.identifier=0;}
+static void object_delete_immediately(long h){(void)h;CHECK(objects_client_deleting,"delete outside authoritative cleanup");header.identifier=0;}
 static void distributed_client_create_failed(void){failures++;}
 static void object_placement_data_new(struct object_placement_data *p,long d,long o){(void)d;(void)o;memset(p,0,sizeof(*p));}
-static long object_new(struct object_placement_data const *p){(void)p;creates++;if(allocation_fails)return NONE;header.identifier=0x1234;object.object.damage_flags=0;return handle;}
+static long object_new(struct object_placement_data const *p){(void)p;CHECK(objects_client_creating&&objects_client_creating_index==handle,"create outside authoritative slot");creates++;if(allocation_fails)return NONE;header.identifier=0x1234;object.object.damage_flags=0;return handle;}
 static struct player_datum *player_get(long p){CHECK(p==0,"wrong player");return &player;}
 static long distributed_living_unit(struct player_datum const *p){return p->unit_index==NONE||object.object.damage_flags?NONE:p->unit_index;}
 static long player_control_get_unit_index(short p){return controls[p];}
@@ -94,7 +94,7 @@ int main(int argc,char **argv)
   distributed_client_create(&change);
   CHECK(deletes==1&&creates==1&&!object.object.damage_flags,"live snapshot reused the corpse");
   distributed_client_attach_unit(0,handle);
-  CHECK(player.unit_index==handle&&controls[0]==handle&&attachments==1&&!kills,"repaired unit did not become playable");
+  CHECK(player.unit_index==handle&&controls[0]==handle&&attachments==1&&!kills&&!detachments,"repaired unit did not become playable");
   distributed_client_create(&change);distributed_client_attach_unit(0,handle);
   CHECK(deletes==1&&creates==1&&attachments==1,"healthy update rebuilt or reset the player");return 0;
  }

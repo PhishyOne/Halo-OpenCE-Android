@@ -1,0 +1,36 @@
+name: Co-op recovery checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 10
+    steps:
+      - name: Install strict 32-bit test compiler
+        run: |
+          printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+          pacman -Syu --noconfirm --needed clang lld python python-pytest lib32-glibc lib32-gcc-libs
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm packaged game source remains unchanged
+        run: git diff --exit-code 0e4eb3f1d017fc2098323f2f789d57c25e5f3047 HEAD -- source port configure.py tools/android_build.py tools/linux_build.py tools/web_build.py tools/ci_build.py
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48894921502
+          name: halo-linux-release
+          path: build/linux
+      - name: Recovery and adjacent 32-bit checks
+        run: |
+          python -m pytest -q tools/harness/tests/test_coop_respawn_binding.py tools/harness/tests/test_round_spectate.py tools/harness/tests/test_coop_spawn_geometry.py tools/test_coop_touch_skip.py tools/test_coop_unit_resync.py tools/test_coop_respawn_recovery.py
+      - name: Remaining Linux qualification checks
+        run: |
+          chmod +x build/linux/halo
+          python -m pytest -q tools/test_dedicated_server.py
+          python tools/test_light_storage.py
+          python -m pytest -q tools/test_controller_buttons.py tools/test_controller_remap.py tools/test_hud_button_style.py tools/test_hud_corrections.py
