@@ -30,6 +30,10 @@ on:
         description: "Also build the profiling flavour (configure.py --profile) on Linux"
         type: boolean
         default: false
+      recovery_only:
+        description: "Run focused co-op recovery and remaining Linux checks against the qualified game"
+        type: boolean
+        default: false
       android_only:
         description: "Build only Android; skip Linux, Windows, web, release and Pages jobs"
         type: boolean
@@ -53,8 +57,42 @@ env:
   CCACHE_MAXSIZE: 1G
 
 jobs:
+  recovery:
+    if: ${{ inputs.recovery_only }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    timeout-minutes: 10
+    steps:
+      - name: Install strict 32-bit test compiler
+        run: |
+          printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+          pacman -Syu --noconfirm --needed clang lld python python-pytest lib32-glibc lib32-gcc-libs
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm packaged game source remains unchanged
+        run: git diff --exit-code 0e4eb3f1d017fc2098323f2f789d57c25e5f3047 HEAD -- source port configure.py tools/android_build.py tools/linux_build.py tools/web_build.py tools/ci_build.py
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48894921502
+          name: halo-linux-release
+          path: build/linux
+      - name: Recovery and adjacent 32-bit checks
+        run: |
+          python -m pytest -q tools/harness/tests/test_coop_respawn_binding.py tools/harness/tests/test_round_spectate.py tools/harness/tests/test_coop_spawn_geometry.py tools/test_coop_touch_skip.py tools/test_coop_unit_resync.py tools/test_coop_respawn_recovery.py
+      - name: Remaining Linux qualification checks
+        run: |
+          chmod +x build/linux/halo
+          python -m pytest -q tools/test_dedicated_server.py
+          python tools/test_light_storage.py
+          python -m pytest -q tools/test_controller_buttons.py tools/test_controller_remap.py tools/test_hud_button_style.py tools/test_hud_corrections.py
+
   linux:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
+    if: ${{ !inputs.recovery_only && !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
     # Arch Linux has what the build needs as packages: clang 22 (for the
     # profile-guided optimisation in pgo/), and CMake, pkg-config and
     # wayland-scanner for the SDL 3 that the portable build brings. The build
@@ -171,6 +209,7 @@ jobs:
           retention-days: 3
 
   android:
+    if: ${{ !inputs.recovery_only }}
     # The runner image has the Android SDK and NDK, a JDK and CMake.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -245,7 +284,7 @@ jobs:
           fi
 
       - name: Debug
-        if: ${{ !inputs.android_only && github.ref_name != 'halo/royale-glide-v93' && github.ref_name != 'halo/royale-island-v94' && github.ref_name != 'halo/royale-world-v95' && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
+        if: ${{ !inputs.recovery_only && !inputs.android_only && github.ref_name != 'halo/royale-glide-v93' && github.ref_name != 'halo/royale-island-v94' && github.ref_name != 'halo/royale-world-v95' && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
         env:
           HALO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python3 tools/ci_build.py android debug
@@ -507,7 +546,7 @@ jobs:
         run: ccache --show-stats
 
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
+        if: ${{ !inputs.recovery_only && !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
         with:
           name: halo-android-debug
           path: dist/halo-android-debug
@@ -520,7 +559,7 @@ jobs:
           retention-days: 3
 
   windows:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
+    if: ${{ !inputs.recovery_only && !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
     # The runner image has LLVM, Python and Visual Studio's x86 libraries and
     # Windows SDK.
     runs-on: windows-2025
@@ -595,7 +634,7 @@ jobs:
           retention-days: 3
 
   web:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
+    if: ${{ !inputs.recovery_only && !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' }}
     # Emscripten (emsdk, the version below, cached) builds the web port's
     # site (port/web/README.md); the tests check its graph, the page's
     # importer and service worker, its sockets, that it starts in a
@@ -867,7 +906,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   notify:
-    if: ${{ !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' && !cancelled() }}
+    if: ${{ !inputs.recovery_only && !inputs.android_only && github.ref_name != 'halo/recording-v96' && github.ref_name != 'halo/recording-v97' && github.ref_name != 'halo/stock-map-export-v100' && !cancelled() }}
     # A Discord embed for the run, to the DISCORD_WEBHOOK secret (nothing
     # without it): green when every platform built, red when one did not,
     # with each platform's result, this run's release (main only), and links
