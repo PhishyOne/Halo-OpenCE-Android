@@ -555,9 +555,9 @@ final class LauncherLobbyUi implements AutoCloseable {
             maps.execute(()->{
                 String problem="";
                 try{
+                    LanMapTransfer.Stop stop=()->closed||g!=generation||!next.round.equals(checkingRound);
                     LobbyMapTransfer.prepare(dataRoot,next.plan,LanMapTransfer.connect(client.address),
-                        message->mapProgress(g,next.round,message),
-                        ()->closed||g!=generation||!next.round.equals(checkingRound));
+                        message->mapProgress(g,next.round,message),stop,LanMapRepair.confirmation(activity,stop));
                     NativeLobbyMatch.checkMap(dataRoot,next.plan.entries.get(next.startIndex).map);
                 }
                 catch(IOException|RuntimeException failure){problem=String.valueOf(failure.getMessage());}

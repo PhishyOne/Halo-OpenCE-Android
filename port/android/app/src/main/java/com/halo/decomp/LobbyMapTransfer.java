@@ -54,11 +54,8 @@ final class LobbyMapTransfer {
         if(Files.isSymbolicLink(dir.toPath())||(dir.exists()&&!dir.isDirectory()))
             throw new IOException("Unsafe map folder");
         String name=resource(key)?key.substring(9):(custom?key.substring(3):MatchWorkshop.campaignMap(key)?key.substring(9):key)+".map";
+        if(custom)return LanCustomMapTransfer.target(root,name);
         File file=new File(dir,name);
-        // CE imports can retain mixed-case filenames. Never create a second alias.
-        if(custom&&!Files.exists(file.toPath(),LinkOption.NOFOLLOW_LINKS))
-            for(String existing:LanCustomMapTransfer.names(root))
-                if(existing.equalsIgnoreCase(name)){file=new File(dir,existing);break;}
         if(Files.isSymbolicLink(file.toPath()))throw new IOException("Unsafe map file");
         return file;
     }
@@ -147,19 +144,23 @@ final class LobbyMapTransfer {
     }
     static void prepare(File root,LobbyModel.Plan plan,LanMapTransfer.Connect connect,
             LanMapTransfer.Progress progress,LanMapTransfer.Stop stop)throws IOException {
+        prepare(root,plan,connect,progress,stop,null);
+    }
+    static void prepare(File root,LobbyModel.Plan plan,LanMapTransfer.Connect connect,
+            LanMapTransfer.Progress progress,LanMapTransfer.Stop stop,LanCustomMapTransfer.Confirm confirm)throws IOException {
         Set<String> selected=maps(plan);
         LanMapTransfer.canceled(stop);
         Map<String,Offer> offers=list(connect,selected);
         Set<String> required=new LinkedHashSet<>();int index=0;
         for(String map:selected) {
-            receive(root,offers.get(map),connect,progress,stop,++index,selected.size());
+            receive(root,offers.get(map),connect,progress,stop,confirm,++index,selected.size());
             if(map.startsWith("ce:"))
                 for(String name:CeResourceAudit.requiredResources(target(root,map)))required.add("resource:"+name);
         }
         for(String key:required) {
             Offer offer=offers.get(key);
             if(offer==null)throw new IOException("Host is missing required "+key.substring(9));
-            receive(root,offer,connect,progress,stop,++index,selected.size()+required.size());
+            receive(root,offer,connect,progress,stop,confirm,++index,selected.size()+required.size());
         }
         for(String map:selected)validate(target(root,map),map);
         LanMapTransfer.canceled(stop);
@@ -170,11 +171,18 @@ final class LobbyMapTransfer {
             throw new IOException("Unsafe lobby download storage");
     }
     private static void receive(File root,Offer offer,LanMapTransfer.Connect connect,
-            LanMapTransfer.Progress progress,LanMapTransfer.Stop stop,int index,int count)throws IOException {
+            LanMapTransfer.Progress progress,LanMapTransfer.Stop stop,LanCustomMapTransfer.Confirm confirm,int index,int count)throws IOException {
         LanMapTransfer.canceled(stop);
         File destination=target(root,offer.key);
         String label=destination.getName()+" ("+index+"/"+count+")";
-        if(Files.exists(destination.toPath(),LinkOption.NOFOLLOW_LINKS)) {
+        LanCustomMapTransfer.Pending pending=null;
+        if(offer.key.startsWith("ce:")||resource(offer.key)) {
+            progress.show("Checking "+label+"…");
+            String name=resource(offer.key)?offer.key.substring(9):offer.key.substring(3)+".map";
+            pending=LanCustomMapTransfer.inspect(root,
+                new LanCustomMapTransfer.Offer(name,offer.size,offer.digest),stop,confirm);
+            if(pending.identical){validate(destination,offer.key);return;}
+        }else if(Files.exists(destination.toPath(),LinkOption.NOFOLLOW_LINKS)) {
             progress.show("Checking "+label+"…");validate(destination,offer.key);
             if(destination.length()!=offer.size||!Arrays.equals(LanMapTransfer.hash(destination,stop),offer.digest))
                 throw new IOException(destination.getName()+" differs from the host's map. No files overwritten.");
@@ -228,6 +236,11 @@ final class LobbyMapTransfer {
         try{validate(part,offer.key);}
         catch(IOException bad){Files.deleteIfExists(part.toPath());throw bad;}
         LanMapTransfer.canceled(stop);
+        if(pending!=null) {
+            if(offer.key.startsWith("ce:"))CeResourceAudit.requiredResources(part,destination.getName());
+            pending.commit(root,part,stop);
+            return;
+        }
         // Private app storage and the launcher file-operation guard serialize writers.
         File parent=destination.getParentFile();safe(parent,true);
         if(!parent.isDirectory()&&!parent.mkdir())throw new IOException("Cannot create map folder");

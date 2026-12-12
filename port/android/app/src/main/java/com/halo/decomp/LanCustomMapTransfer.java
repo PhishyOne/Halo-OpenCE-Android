@@ -161,19 +161,77 @@ final class LanCustomMapTransfer {
         if(Files.isSymbolicLink(f.toPath())||(f.exists()&&(directory?!f.isDirectory():!f.isFile())))
             throw new IOException("Unsafe custom map download storage");
     }
-    static boolean installed(File root,Offer offer,LanMapTransfer.Stop stop)throws IOException {
-        File target=new File(customFolder(root),offer.name);
-        if(!Files.exists(target.toPath(),LinkOption.NOFOLLOW_LINKS)) {
-            for(String name:names(root)) if(name.equalsIgnoreCase(offer.name)) {
-                target=new File(customFolder(root),name);break;
+    interface Confirm {
+        boolean replace(String name,long size,boolean shared)throws IOException;
+    }
+
+    // Match the on-disk spelling even on case-sensitive Android storage.
+    static File target(File root,String name)throws IOException {
+        if(!CustomMapImporter.isImportName(name))throw new IOException("Invalid custom filename");
+        File dir=customFolder(root);
+        File[] files=dir.listFiles();
+        if(files==null&&dir.exists())throw new IOException("Cannot read custom maps");
+        File found=null;
+        if(files!=null)for(File file:files)if(file.getName().equalsIgnoreCase(name)) {
+            safe(file,false);
+            if(found!=null||!CustomMapImporter.isImportName(file.getName()))
+                throw new IOException("Ambiguous custom map filename: "+name);
+            found=file;
+        }
+        return found==null?new File(dir,name):found;
+    }
+
+    // Bind approval to one installed file and the frozen host offer. A newer
+    // local edit during the download must never inherit that approval.
+    static final class Pending {
+        final File destination;
+        final byte[] original;
+        final boolean identical;
+        private Pending(File file,byte[] original,boolean identical) {
+            this.destination=file;this.original=original;this.identical=identical;
+        }
+        void commit(File root,File part,LanMapTransfer.Stop stop)throws IOException {
+            synchronized(CustomMapImporter.class) {
+                LanMapTransfer.canceled(stop);
+                File current=target(root,destination.getName());
+                if(identical||!current.equals(destination)||
+                        (original==null?current.exists():!current.isFile()||
+                         !Arrays.equals(original,LanMapTransfer.hash(current,stop))))
+                    throw new IOException("Local map changed during transfer. Retry to check it again.");
+                File parent=current.getParentFile();
+                if(!parent.isDirectory()&&!parent.mkdir())throw new IOException("Cannot create custom map folder");
+                LanMapTransfer.canceled(stop);
+                CustomMapImporter.promote(part.toPath(),current.toPath(),original!=null);
             }
         }
-        if(!Files.exists(target.toPath(),LinkOption.NOFOLLOW_LINKS))return false;
-        CustomMapImporter.validateImport(target,offer.name);
-        if(target.length()!=offer.size||!Arrays.equals(LanMapTransfer.hash(target,stop),offer.digest))
-            throw new IOException(offer.name+" is already installed with different contents. No files overwritten.");
+    }
+
+    static Pending inspect(File root,Offer offer,LanMapTransfer.Stop stop,Confirm confirm)throws IOException {
+        LanMapTransfer.canceled(stop);
+        File file=target(root,offer.name);
+        if(!file.exists())return new Pending(file,null,false);
+        byte[] original=LanMapTransfer.hash(file,stop);
+        if(file.length()==offer.size&&Arrays.equals(original,offer.digest)) {
+            CustomMapImporter.validateImport(file,offer.name);
+            return new Pending(file,original,true);
+        }
+        if(confirm==null)throw new IOException(offer.name+" differs from the host. No files overwritten.");
+        LanMapTransfer.canceled(stop);
+        if(!confirm.replace(file.getName(),offer.size,resource(offer.name.toLowerCase(Locale.ROOT))))
+            throw new IOException("Kept your copy of "+file.getName()+".");
+        LanMapTransfer.canceled(stop);
+        return new Pending(file,original,false);
+    }
+
+    static boolean receive(LanMapTransfer.Connect connection,File root,Offer offer,
+            LanMapTransfer.Progress progress,LanMapTransfer.Stop stop,Confirm confirm)throws IOException {
+        Pending pending=inspect(root,offer,stop,confirm);
+        if(pending.identical)return false;
+        File part=download(connection,offer,root,progress,stop);
+        pending.commit(root,part,stop);
         return true;
     }
+
     static File download(LanMapTransfer.Connect connect,Offer offer,File root,
             LanMapTransfer.Progress progress,LanMapTransfer.Stop stop)throws IOException {
         File dir=new File(root,"lan-custom-map-download");safe(dir,true);
@@ -188,7 +246,7 @@ final class LanCustomMapTransfer {
             }
         }
         long offset=part.length();
-        if(root.getUsableSpace()<offer.size+(offer.size-offset)+16L*1024*1024)
+        if(root.getUsableSpace()<(offer.size-offset)+16L*1024*1024)
             throw new IOException("Not enough storage to receive and safely install "+offer.name);
         while(offset<offer.size) {
             LanMapTransfer.canceled(stop);
@@ -225,12 +283,5 @@ final class LanCustomMapTransfer {
         try{CustomMapImporter.validateImport(part,offer.name);}
         catch(IOException invalid){Files.deleteIfExists(part.toPath());throw invalid;}
         return part;
-    }
-    static void install(File downloaded,File root,Offer offer,LanMapTransfer.Stop stop)throws IOException {
-        LanMapTransfer.canceled(stop);
-        try(InputStream in=new FileInputStream(downloaded)) {
-            CustomMapImporter.install(in,root,offer.name);
-        }
-        Files.delete(downloaded.toPath());
     }
 }

@@ -139,7 +139,10 @@ final class CeResourceAudit {
     }
 
     static List<String> requiredResources(File file) throws IOException {
-        TagInfo map=mapInfo(file,file.getName());
+        return requiredResources(file,file.getName());
+    }
+    static List<String> requiredResources(File file,String filename) throws IOException {
+        TagInfo map=mapInfo(file,filename);
         List<String> result=new ArrayList<>();
         for(int i=0;i<RESOURCES.length;i++)
             if(!map.refs[i].isEmpty())result.add(RESOURCES[i]);

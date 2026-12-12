@@ -134,20 +134,49 @@ public final class UnifiedMapToolsTest {
             try(Peer peer=new Peer(sources)){
                 List<LanCustomMapTransfer.Offer> offered=LanCustomMapTransfer.list(peer.connection());
                 check(offered.size()==3,"actual TCP catalog");
-                check(!LanCustomMapTransfer.installed(client.toFile(),offer,()->false),"missing map");
+                check(!LanCustomMapTransfer.inspect(client.toFile(),offer,()->false,null).identical,"missing map");
                 peer.cut=true;
                 reject(()->LanCustomMapTransfer.download(peer.connection(),offer,client.toFile(),s->{},()->false),"injected disconnect");
                 Path partial=client.resolve("lan-custom-map-download/current.part");
                 check(Files.size(partial)>0&&Files.size(partial)<offer.size,"partial retained");
                 File completed=LanCustomMapTransfer.download(peer.connection(),offer,client.toFile(),s->{},()->false);
                 check(Arrays.equals(map,Files.readAllBytes(completed.toPath())),"resumed exact map bytes");
-                LanCustomMapTransfer.install(completed,client.toFile(),offer,()->false);
+                check(LanCustomMapTransfer.receive(peer.connection(),client.toFile(),offer,s->{},()->false,null),"install verified partial");
                 check(!Files.exists(partial),"partial removed after verified install");
-                check(LanCustomMapTransfer.installed(client.toFile(),offer,()->false),"identical installed map skipped");
+                check(LanCustomMapTransfer.inspect(client.toFile(),offer,()->false,null).identical,"identical installed map skipped");
                 byte[] changed=map.clone();changed[changed.length-1]=1;
                 Path target=client.resolve("custom_maps/arena.map");Files.write(target,changed);
-                reject(()->LanCustomMapTransfer.installed(client.toFile(),offer,()->false),"different installed map not overwritten");
+                reject(()->LanCustomMapTransfer.inspect(client.toFile(),offer,()->false,null),"different installed map not overwritten");
                 check(Arrays.equals(changed,Files.readAllBytes(target)),"existing different data retained");
+                LanMapTransfer.Connect noTransfer=()->{throw new AssertionError("Unexpected download");};
+                reject(()->LanCustomMapTransfer.receive(noTransfer,client.toFile(),offer,s->{},()->false,
+                    (name,size,shared)->false),"decline should stop");
+                Path alias=Files.move(target,target.resolveSibling("Arena.map"));
+                Path backup=alias.resolveSibling("Arena.map.previous");
+                LanCustomMapTransfer.Confirm yes=(name,size,shared)->{
+                    check(name.equals("Arena.map")&&size==map.length&&!shared,"wrong replacement prompt");
+                    return true;
+                };
+                peer.cut=true;
+                reject(()->LanCustomMapTransfer.receive(peer.connection(),client.toFile(),offer,s->{},()->false,yes),
+                    "broken replacement installed");
+                check(Arrays.equals(changed,Files.readAllBytes(alias))&&!Files.exists(backup),"interrupted update touched old map");
+                check(LanCustomMapTransfer.receive(peer.connection(),client.toFile(),offer,s->{},()->false,yes),"replacement failed");
+                check(Arrays.equals(map,Files.readAllBytes(alias))&&!Files.exists(target),"case alias duplicated");
+                check(Arrays.equals(changed,Files.readAllBytes(backup)),"wrong map backed up");
+                check(!LanCustomMapTransfer.receive(noTransfer,client.toFile(),offer,s->{},()->false,
+                    (name,size,shared)->{throw new AssertionError("prompted twice");}),"matching update redownloaded");
+                Files.write(target,changed);
+                reject(()->LanCustomMapTransfer.receive(noTransfer,client.toFile(),offer,s->{},()->false,yes),"ambiguous alias");
+                Files.delete(target);
+                Files.write(alias,changed);
+                byte[] edited=changed.clone();edited[edited.length-1]=53;
+                reject(()->LanCustomMapTransfer.receive(peer.connection(),client.toFile(),offer,s->{},()->false,
+                    (name,size,shared)->{Files.write(alias,edited);return true;}),"stale approval used");
+                check(Arrays.equals(edited,Files.readAllBytes(alias)),"newer edit lost");
+                check(LanCustomMapTransfer.receive(peer.connection(),client.toFile(),offer,s->{},()->false,yes),"second update failed");
+                check(Arrays.equals(edited,Files.readAllBytes(backup)),"backup did not rotate");
+
             }
             check(Arrays.equals(map,Files.readAllBytes(host.resolve("custom_maps/arena.map"))),"sharing read-only");
         } finally {LanMapTransferTest.erase(host);LanMapTransferTest.erase(client);}

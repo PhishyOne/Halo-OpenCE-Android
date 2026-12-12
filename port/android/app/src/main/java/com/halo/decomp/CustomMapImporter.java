@@ -22,8 +22,8 @@ import java.security.NoSuchAlgorithmException;
  * against a small filename grammar. Maps must have a v609 cache header and
  * matching internal scenario name, while bitmaps/sounds/loc must have the
  * resource type and valid item index layout. Files are copied to temporary
- * files and checked before promotion. Network/default callers never overwrite;
- * the explicit local update path retains one previous copy.
+ * files and checked before promotion. Local imports and confirmed LAN updates
+ * share the same one-copy rollback path.
  *
  * This is a structural filter, NOT a guarantee that arbitrary community
  * scripts, geometry or tags are safe or playable. The game validates these
@@ -306,7 +306,7 @@ final class CustomMapImporter {
         }
     }
 
-    private static boolean promote(Path temporary, Path target, boolean replace) throws IOException {
+    static synchronized boolean promote(Path temporary, Path target, boolean replace) throws IOException {
         regularOrAbsent(target);
         if (!exists(target)) {
             // Recover an interrupted earlier update before rotating its backup.

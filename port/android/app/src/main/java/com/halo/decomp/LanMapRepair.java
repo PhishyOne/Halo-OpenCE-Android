@@ -10,6 +10,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 import java.util.function.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Launcher-owned repair session. Close/stop releases sockets and leases; partial bytes persist. */
 final class LanMapRepair {
@@ -215,7 +217,7 @@ final class LanMapRepair {
                         labels[i] = offer.name + " (" + String.format(Locale.US, "%.1f MiB", offer.size / 1048576.0) + ")";
                     }
                     new HaloDialog.Builder(activity).setTitle("Choose maps to receive")
-                        .setMessage("Matching previews and offered shared resources are included with a map. Existing different files are never overwritten.")
+                        .setMessage("Matching previews and offered shared resources are included with a map. Identical files are skipped. You choose whether to replace each different copy.")
                         .setMultiChoiceItems(labels, selected, (d, index, checked) -> selected[index] = checked)
                         .setNegativeButton("CANCEL", (d, which) -> finish("Receive canceled.", false))
                         .setOnCancelListener(d -> finish("Receive canceled.", false))
@@ -240,6 +242,43 @@ final class LanMapRepair {
         worker.start();
     }
 
+    // Only the file worker waits. The UI and lobby heartbeat remain active,
+    // and a stopped transfer or expired round dismisses an unanswered prompt.
+    static LanCustomMapTransfer.Confirm confirmation(Activity activity,LanMapTransfer.Stop stop) {
+        return (name,size,shared)->{
+            CountDownLatch answered=new CountDownLatch(1);
+            boolean[] accepted={false};
+            HaloDialog[] prompt={null}; // Read and written only on the UI thread.
+            activity.runOnUiThread(()->{
+                if(stop.stopped()||activity.isDestroyed()||activity.isFinishing()){
+                    answered.countDown();return;
+                }
+                String kind=shared?"shared resource":name.endsWith(".bmp")?"preview":"map";
+                String message=name+" differs from the host’s copy ("+
+                    String.format(Locale.US,"%.1f MiB",size/1048576.0)+").\n\n"+
+                    (shared?"Changing this resource can affect other maps.\n\n":"")+
+                    "Replace it and keep one backup? Keeping yours stops this transfer.";
+                HaloDialog dialog=new HaloDialog.Builder(activity).setTitle("Replace "+kind+"?")
+                    .setMessage(message)
+                    .setNegativeButton("KEEP MINE",null)
+                    .setPositiveButton("REPLACE",(d,w)->accepted[0]=true).create();
+                prompt[0]=dialog;
+                dialog.setOnDismissListener(d->answered.countDown());
+                dialog.show();
+            });
+            try {
+                while(!answered.await(200,TimeUnit.MILLISECONDS))LanMapTransfer.canceled(stop);
+                LanMapTransfer.canceled(stop);
+                return accepted[0];
+            }catch(InterruptedException interrupted){
+                Thread.currentThread().interrupt();
+                throw new IOException("Map transfer paused.",interrupted);
+            }finally{
+                activity.runOnUiThread(()->{if(prompt[0]!=null&&prompt[0].isShowing())prompt[0].dismiss();});
+            }
+        };
+    }
+
     private void receiveCustom(LanMapTransfer.Connect connection, List<LanCustomMapTransfer.Offer> offers) {
         if (stopped || !active || activity.isDestroyed()) return;
         worker = new Thread(() -> {
@@ -249,11 +288,10 @@ final class LanMapRepair {
                 for (LanCustomMapTransfer.Offer offer : offers) {
                     LanMapTransfer.canceled(() -> stopped);
                     progress("Checking " + offer.name + "...");
-                    if (LanCustomMapTransfer.installed(root, offer, () -> stopped)) { kept++; continue; }
-                    File downloaded = LanCustomMapTransfer.download(connection, offer, root,
-                        this::progress, () -> stopped);
-                    LanCustomMapTransfer.install(downloaded, root, offer, () -> stopped);
-                    received++;
+                    LanMapTransfer.Stop stop=()->stopped;
+                    if(LanCustomMapTransfer.receive(connection,root,offer,this::progress,stop,confirmation(activity,stop)))
+                        received++;
+                    else kept++;
                 }
                 result = "Received " + received + " files; kept " + kept +
                     " identical files. Choose CUSTOM MULTIPLAYER in Halo.";

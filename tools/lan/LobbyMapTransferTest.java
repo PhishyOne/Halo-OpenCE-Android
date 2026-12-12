@@ -107,6 +107,33 @@ public final class LobbyMapTransferTest {
                 LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false);
                 check(Files.exists(client.resolve("custom_maps/island.map"))&&Files.exists(client.resolve("custom_maps/bitmaps.map"))&&
                     Files.exists(client.resolve("maps/hangemhigh.map")),"later playlist map or dependency missing");
+                Path level=client.resolve("custom_maps/island.map"), backup=level.resolveSibling("island.map.previous");
+                byte[] original=Files.readAllBytes(level),stale=original.clone();stale[2303]=42;
+                Files.write(level,stale);
+                peer.offsets.clear();
+                reject(()->LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false,
+                    (name,size,shared)->false),"declined replacement allowed launch");
+                check(peer.offsets.isEmpty()&&Arrays.equals(stale,Files.readAllBytes(level)),"decline downloaded data");
+                LanCustomMapTransfer.Confirm yes=(name,size,shared)->{
+                    check(name.equals("island.map")&&!shared&&size==original.length,"wrong lobby map prompt");
+                    return true;
+                };
+                peer.corrupt=true;
+                reject(()->LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false,yes),
+                    "corrupt replacement installed");
+                check(!Files.exists(backup)&&Arrays.equals(stale,Files.readAllBytes(level)),"corrupt update touched old map");
+                peer.corrupt=false;
+                AtomicBoolean expired=new AtomicBoolean();
+                reject(()->LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},expired::get,
+                    (name,size,shared)->{expired.set(true);return true;}),"expired round used approval");
+                check(Arrays.equals(stale,Files.readAllBytes(level)),"canceled replacement touched old map");
+                LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false,yes);
+                check(Arrays.equals(original,Files.readAllBytes(level))&&Arrays.equals(stale,Files.readAllBytes(backup)),
+                    "lobby replacement or backup incorrect");
+                peer.offsets.clear();
+                LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false,
+                    (name,size,shared)->{throw new AssertionError("matching files prompted");});
+                check(peer.offsets.isEmpty(),"identical playlist downloaded twice");
                 Files.delete(client.resolve("maps/hangemhigh.map"));peer.corrupt=true;
                 reject(()->LobbyMapTransfer.prepare(client.toFile(),playlist,peer.connect(),s->{},()->false),"corrupt bytes installed");
                 check(!Files.exists(client.resolve("maps/hangemhigh.map")),"checksum failure installed map");peer.corrupt=false;
