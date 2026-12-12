@@ -1,0 +1,86 @@
+{
+  "source_sha256": "af148409e61f813ba130afa74ab73c09496a241c0962f4906bebae2a33c23cbc",
+  "resized": [
+    {
+      "tag": "ui\\hud\\bitmaps\\combined\\hud_waypoints",
+      "before": [
+        512,
+        512
+      ],
+      "after": [
+        128,
+        128
+      ],
+      "record": 107008948,
+      "raw_allocation_preserved": true
+    },
+    {
+      "tag": "ui\\hud\\bitmaps\\pistol\\pistol_scope_mask",
+      "before": [
+        1024,
+        1024
+      ],
+      "after": [
+        256,
+        256
+      ],
+      "record": 104709376,
+      "raw_allocation_preserved": true
+    },
+    {
+      "tag": "ui\\hud\\bitmaps\\pistol\\pistol_scope_mask split",
+      "before": [
+        1024,
+        1024
+      ],
+      "after": [
+        256,
+        256
+      ],
+      "record": 104709596,
+      "raw_allocation_preserved": true
+    },
+    {
+      "tag": "ui\\hud\\bitmaps\\sniper\\sniper_scope_mask2",
+      "before": [
+        2048,
+        1024
+      ],
+      "after": [
+        512,
+        256
+      ],
+      "record": 106153128,
+      "raw_allocation_preserved": true
+    },
+    {
+      "tag": "ui\\hud\\bitmaps\\sniper\\sniper_scope_mask_sm",
+      "before": [
+        1024,
+        1024
+      ],
+      "after": [
+        256,
+        256
+      ],
+      "record": 106153348,
+      "raw_allocation_preserved": true
+    }
+  ],
+  "runtime": "v115 or newer",
+  "scope_panel": {
+    "child_index": 2479,
+    "child_handle": 4042262959,
+    "anchor": "center",
+    "scope_statics": 2,
+    "scope_numbers": 2,
+    "ammunition_anchor_preserved": true
+  },
+  "sha256": "d1d1c22e7bcb41cc80b4ce603be17ef8eb30c2c52a3aedf337c0e3cace80e758",
+  "bytes": 108258136,
+  "changed_existing_bytes": 334674,
+  "appended_visual_bytes": 79772,
+  "geometry_collision_scenario_and_existing_handles_preserved": true,
+  "zip_sha256": "2b57235ef4d39617600dc31cb1b671dacf895018f4b1d15747129d9652131661",
+  "zip_bytes": 30851542
+}

@@ -30,3 +30,23 @@ phone confirmation and full-group reload, remain release/acceptance gates.
 
 The v116 spectator/body/control recovery is retained. The separate Blood Gulch
 Basement Playtest 6 map addresses teammate marker and zoomed-HUD presentation.
+
+## Qualified delivery
+
+Signed update: `Halo-v117.apk`, package `com.halo.decomp.experiment`, versionCode
+117; 41,958,117 bytes; SHA256
+`4c26f51f709c120da28c7df5491cbcab0e461dcd88df131b03b39fe9caa91ea6`.
+The retained v2 certificate, manifest, guest ABI/address range, embedded fonts
+and icon pass independent verification. Android-only build 48900152045 and
+shared-platform build 48900154971 use source
+`9a95d4c7431a3a2346a45a7a4f816da77944f669`. All four platforms passed; Linux's
+main suite passed 1,918 tests and 13 subtests (13 skips), dedicated-server checks
+2 passed/18 skipped and controller/HUD checks 30 passed. The new 16 confirmation
+cases ran under the production 32-bit ABI. The update guest matches the shared
+Android release after normalizing two compile-clock bytes.
+
+Install on every group phone. This includes v116's respawn/spectator recovery.
+Host A confirmation and repeated guest respawns still require physical LAN
+acceptance; automated tests cannot establish that the phone buttons or a
+particular campaign checkpoint behave correctly on the group’s devices.
+The map visuals are delivered separately as Playtest 6.

@@ -1,0 +1,31 @@
+{
+  "file": "Halo-v117.apk",
+  "bytes": 41958117,
+  "sha256": "4c26f51f709c120da28c7df5491cbcab0e461dcd88df131b03b39fe9caa91ea6",
+  "package": "com.halo.decomp.experiment",
+  "version_code": 117,
+  "valid_v2_signature": true,
+  "signer_sha256": "d99c2232217a9fac88ce484e0ae14e96e5984f5823a7631c0e3451a04c74ec6d",
+  "source_commit": "9a95d4c7431a3a2346a45a7a4f816da77944f669",
+  "android_run": 48900152045,
+  "shared_platform_run": 48900154971,
+  "guest_sha256": "a4bc64651a1c083b4934235df36381c4c4f37365fc5bd823202372c9a30a2a48",
+  "guest_machine": "AArch64",
+  "guest_abi": 2,
+  "guest_base": "0x88000000",
+  "zip_crc": true,
+  "physical_coop_respawn_test": "pending three-phone campaign acceptance",
+  "shared_guest_matches_after_compile_clock_normalization": true,
+  "compile_clock_different_bytes": 2,
+  "shared_platform_conclusions": {
+    "android": "success",
+    "linux": "success",
+    "windows": "success",
+    "web": "success"
+  },
+  "linux_main_suite": {
+    "passed": 1918,
+    "skipped": 13,
+    "subtests_passed": 13
+  }
+}
