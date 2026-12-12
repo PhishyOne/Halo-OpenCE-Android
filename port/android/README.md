@@ -273,6 +273,26 @@ actions are attempted only with the existing vehicle AI opt-in.
 This behavior has source-level tests but still needs an actual Warthog
 rollover test in a live offline/LAN match.
 
+### Updating custom maps over a hotspot in v118
+
+Import the new version on the host once. Use the same map filename on each
+revision. A new filename installs alongside the existing map.
+
+- **Lobby** checks the selected Quick Match or playlist when the host starts.
+- **Tools > Share Maps** on the host and **Receive Maps** on the guest
+  also work before a match.
+
+A guest on v118 receives missing files automatically and skips identical
+files. When the contents differ, choose **Replace** on the receiving phone
+to download and verify the host's copy. Halo keeps one backup per replaced
+file in the custom map folder with the suffix `.previous`. Shared resources
+can affect other maps and have their own confirmation.
+
+**Keep Mine** or Back stops the transfer. Files already installed stay in
+place. Retry when ready to use the same files as the host. Original Xbox
+maps still use **Repair From Host**. The launcher does not change the
+separate in-game peer downloader.
+
 ### Importing Custom Edition maps on Android
 
 Use **CUSTOM MAPS > IMPORT CUSTOM MAP FILES** in Halo Experiment's launcher.

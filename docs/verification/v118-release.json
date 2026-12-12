@@ -1,0 +1,21 @@
+{
+  "file": "Halo-v118.apk",
+  "bytes": 41958117,
+  "sha256": "0f000d15c3a37d1a4dcdb41c165f5b41c9dd117fa3b9b6164a6feabe9226ae8b",
+  "package": "com.halo.decomp.experiment",
+  "version_code": 118,
+  "valid_v2_signature": true,
+  "signer_sha256": "d99c2232217a9fac88ce484e0ae14e96e5984f5823a7631c0e3451a04c74ec6d",
+  "source_commit": "54e991a52b7a2ec7506a598b2f4223cfaf72dfd0",
+  "android_run": 48905736037,
+  "guest_sha256": "94c2878eeb131a31f05f05efb3f564f87c2aa9da32af2e47a9a6ecca71c2c393",
+  "guest_machine": "AArch64",
+  "guest_abi": 2,
+  "guest_base": "0x88000000",
+  "zip_crc": true,
+  "physical_map_transfer_test": "pending two phones over a hotspot",
+  "artifact_sha256": "8cbd9f8c64a5d6723ea7364c2e9f65b261c948b2c08ebc61226ef845e901be4c",
+  "artifact_id": 16585987776,
+  "fonts_verified": true,
+  "icon_verified": true
+}
