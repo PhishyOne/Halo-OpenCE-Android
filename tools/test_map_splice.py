@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-pytest.importorskip('reclaimer')
 sys.path.insert(0,str(Path(__file__).parent))
 from map_splice import Box,Polygon,subtract_box,subtract_boxes,split_t_junctions,polygon_normal,ray_floor,limit_collision_edges,unit
 from splice_bsp import collision_arrays,AirTree,leaf

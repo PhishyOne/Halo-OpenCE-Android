@@ -9,7 +9,6 @@ import math
 import struct
 
 import numpy as np
-from reclaimer.hek.defs.sbsp import sbsp_def
 
 EPS = 1e-6
 VERTEX = struct.Struct('<14f')
@@ -254,6 +253,7 @@ def discard_isolated_cut_slivers(polygons,tolerance=.002):
 
 
 def read_bsp(path):
+    from reclaimer.hek.defs.sbsp import sbsp_def
     path = Path(path)
     if not path.is_file() or path.stat().st_size > 64 * 1024 * 1024:
         raise ValueError('Missing or oversized BSP tag')
