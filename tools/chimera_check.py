@@ -40,7 +40,7 @@ def check_render(c):
     return points
 
 
-def check(c):
+def check(c, first_pickup=None):
     t,polys=extract(c)
     A=axes(t)
     col=c.bptr(c.u32(c.bsp+180))
@@ -131,6 +131,26 @@ def check(c):
     for i in [0,1,103,108]:
         xyz=struct.unpack_from('<3f',c.data,flags+148*i)@A.T
         anchors['objective%d'%i]=ground(*xyz)[0]
+    if first_pickup is not None:
+        count,p=c.block(c.scenario+0x384,144,c.ptr)
+        positions=[]
+        for i in range(first_pickup,count):
+            pos=struct.unpack_from('<3f',c.data,p+i*144+64)@A.T
+            x,y,z=pos
+            if any(np.linalg.norm(pos-q)<.30 for q in positions):
+                raise ValueError(('Overlapping pickups',i))
+            positions.append(pos)
+            sid,h=clear(x,y,z)
+            if abs(z-h-.05)>.003:
+                raise ValueError(('Misplaced pickup',i,pos,h))
+            for angle in np.arange(16)*np.pi/8:
+                u,v=x+.30*np.cos(angle),y+.30*np.sin(angle)
+                if abs(ground(u,v,h)[1]-h)>.015:
+                    raise ValueError(('Pickup at ledge',i))
+                for dz in (.05,.32,.69):
+                    if t.point([u,v,h+dz]@A)==-1:
+                        raise ValueError(('Pickup against obstacle',i))
+            anchors['pickup%d'%i]=sid
     target=ground(139.5,4.5,L)[0]
     distance={target:0}
     queue=deque([target])
