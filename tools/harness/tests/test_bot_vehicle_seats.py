@@ -15,7 +15,7 @@ CASES = (
 
 def generated(fault=None):
     source = read("port/linux/game/bots.c")
-    seat = function(source, "bots_vehicle_seat_usable")
+    seat = function(source, "bots_seat_available") + "\n" + function(source, "bots_vehicle_seat_usable")
     action = function(source, "bots_bot_vehicle_action")
     stop = function(source, "bots_vehicle_stop_seeking")
     if fault:

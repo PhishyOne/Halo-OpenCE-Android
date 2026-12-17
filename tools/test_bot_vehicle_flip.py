@@ -56,6 +56,8 @@ def build(work, name, sources, fault=None):
     folder.mkdir()
     for output, symbol in sources.items():
         code = function(SOURCE, symbol)
+        if symbol == "bots_vehicle_seat_usable":
+            code = function(SOURCE, "bots_seat_available") + "\n" + code
         if fault and fault[0] == symbol:
             code = mutated(code, fault[1], fault[2])
         (folder / output).write_text(code)
