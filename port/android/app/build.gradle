@@ -79,7 +79,7 @@ android {
 
     // the guest image is read straight from the APK
     androidResources {
-        noCompress += ["elf"]
+        noCompress += ["elf", "zip"]
     }
 
     packaging {
@@ -120,3 +120,14 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+// Keep the native library and model out of source control. Pin both byte
+// streams and make them part of the APK so the phones can stay offline.
+def radioStage = tasks.register("stageBotRadio", Exec) {
+    def script = new File(rootDir, "../../tools/android_bot_radio.py")
+    inputs.file(script)
+    outputs.files(new File(staged, "assets/bot_model.zip"),
+                  new File(staged, "jniLibs/arm64-v8a/libvosk.so"))
+    commandLine "python3", script.absolutePath, staged.absolutePath
+}
+tasks.named("preBuild").configure { dependsOn radioStage }

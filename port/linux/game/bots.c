@@ -286,6 +286,10 @@ struct bots_bot_combat
 
 struct bots_bot
 {
+#ifdef HALO_ARM64_GUEST
+    short radio_order;
+    long radio_caller, radio_life, radio_until;
+#endif
 	long player_index;
 	long unit_index;
 	unsigned long random;
@@ -502,28 +506,34 @@ int bots_machine_is_bot(long machine_index)
 
 void bots_network_player(long bot_index, struct network_player *player)
 {
-	/* (the Marines of Halo's campaign; eleven characters at most) */
-	/* Keep the 31 existing names; generate numbered names for 32..127. */
+	/* Keep these 127 display slots in sync with the tested speech vocabulary. */
 	static char const *const names[] =
 	{
-		"Johnson", "Jenkins", "Mendoza", "Bisenti", "Stacker", "Polaski", "Chips", "Kojo",
-		"Rawley", "Riley", "Wellsley", "Hall", "Fitzgerald", "Locklear", "Mitchell",
-		"Marine 16", "Marine 17", "Marine 18", "Marine 19",
-		"Marine 20", "Marine 21", "Marine 22", "Marine 23",
-		"Marine 24", "Marine 25", "Marine 26", "Marine 27",
-		"Marine 28", "Marine 29", "Marine 30", "Marine 31",
+		"Johnson", "Jenkins", "Mendoza", "Bisenti", "Stacker", "Polaski",
+		"Chips", "Kojo", "Rawley", "Riley", "Wellsley", "Hall",
+		"Fitzgerald", "Locklear", "Mitchell", "Baker", "Hunter", "Cooper",
+		"Walker", "Tucker", "Miller", "Parker", "Carter", "Morgan",
+		"Murphy", "Logan", "Oscar", "Anderson", "Sierra", "Delta",
+		"Jackson", "Lewis", "Adams", "Nelson", "Watson", "Harris",
+		"Jordan", "Taylor", "Wilson", "Sanders", "Franklin", "Gibson",
+		"Griffin", "Austin", "Denver", "Dallas", "Boston", "Hudson",
+		"Lincoln", "Mason", "Phoenix", "Romeo", "Tango", "Bravo",
+		"Archer", "Bishop", "Ranger", "Atlas", "Rocket", "Diesel",
+		"Raven", "Falcon", "Cobra", "Wolf", "Lucky", "Frost",
+		"Sebastian", "Bandit", "Maverick", "Viper", "Scout", "Cowboy",
+		"Pilot", "Rocky", "Rebel", "Ninja", "Fox", "Panda",
+		"Shark", "Viking", "Rookie", "Brady", "Tyson", "Kelly",
+		"Grant", "Miles", "Walter", "Henry", "Max", "Simon",
+		"Scott", "Davis", "Perry", "Bailey", "Warren", "Murray",
+		"Clark", "Collins", "Gordon", "Campbell", "Dawson", "Brooks",
+		"Bryant", "Palmer", "Hoffman", "Porter", "Lawson", "Marshall",
+		"Ellis", "Howard", "Stone", "Spencer", "Chase", "Sullivan",
+		"Foster", "Willis", "Fisher", "Dixon", "Turner", "Jones",
+		"Garcia", "Oliver", "James", "Andrew", "Daniel", "Felix",
+		"Lucas",
 	};
-	char generated_name[16];
-	char const *name;
+	char const *name = (bot_index >= 0 && bot_index < (long)NUMBEROF(names)) ? names[bot_index] : "Reserve";
 	long index;
-
-	if (bot_index < (long)NUMBEROF(names))
-		name = names[bot_index];
-	else
-	{
-		snprintf(generated_name, sizeof(generated_name), "Marine %ld", bot_index + 1);
-		name = generated_name;
-	}
 
 	csmemset(player, 0, sizeof(*player));
 	for (index = 0; index < (long)NUMBEROF(player->name) - 1 && name[index]; index++)
@@ -4132,12 +4142,19 @@ static boolean bots_royale_goal(struct bots_bot *bot, struct bots_tick *tick)
 	return FALSE;
 }
 
+#ifdef HALO_ARM64_GUEST
+#include "bot_radio_orders.h"
+#endif
+
 static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_action *action)
 {
 	struct bots_tick tick;
 	real vitality;
 	real_point3d zone_goal;
 	boolean vip_waiting;
+#ifdef HALO_ARM64_GUEST
+    int radio_move;
+#endif
 
 	csmemset(&tick, 0, sizeof(tick));
 	tick.skill = &bots_skills[bots_globals.skill];
@@ -4179,6 +4196,9 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	if (bot->unit_index != tick.player->unit_index)
 	{
 		/* (spawned: it looks the way its unit faces) */
+#ifdef HALO_ARM64_GUEST
+        radio_cancel_order(bot);
+#endif
 		bot->unit_index = tick.player->unit_index;
 		bot->yaw = (real)atan2(tick.object->object.forward.j, tick.object->object.forward.i);
 		bot->pitch = 0.0f;
@@ -4235,7 +4255,12 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bots_bot_fight(bot, &tick);
 	/* Objectives may change while we are fighting; update the destination
 	   without waiting for the enemy to disappear. */
-	if (bots_royale_goal(bot,&tick))
+	#ifdef HALO_ARM64_GUEST
+    radio_move=radio_movement(bot,&tick);
+    if (radio_move) { /* handled after objective selection */ }
+    else
+#endif
+    if (bots_royale_goal(bot,&tick))
 	{
 		/* The weapon or covered position already owns this movement goal. */
 	}
@@ -4255,6 +4280,9 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bots_objectives_active())
 		bots_choose_goal(bot, bot->player_index, &tick.position, tick.fighting);
 	vip_waiting=vip_bot_waiting(bot->player_index);
+#ifdef HALO_ARM64_GUEST
+    if (radio_move == 1) vip_waiting=TRUE;
+#endif
 	if (vip_waiting)
 	{
 		/* Regrouping is deliberate. Do not turn it into a sidestep, jump,

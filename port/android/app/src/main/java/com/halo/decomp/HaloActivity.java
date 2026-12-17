@@ -157,6 +157,9 @@ public class HaloActivity extends SDLActivity {
         trackGestureInsets();
         acquireMulticastLock();
         initializeRewardCallouts();
+        if (getExternalFilesDir(null) != null &&
+            new java.io.File(getExternalFilesDir(null), "bot_radio.enabled").isFile())
+            BotRadio.start(this);
         // The existing public-release updater is separate from local LAN sharing.
         Updater.start(this);
         updateLanShare(getIntent());
@@ -546,6 +549,7 @@ public class HaloActivity extends SDLActivity {
             }
         }
         else stopService(new Intent(this, NetworkSessionService.class));
+        BotRadio.foreground(true);
         rewardActivityResumed = true;
         if (touchControls != null && getWindow().getDecorView().hasWindowFocus())
             touchControls.startDeviceInput();
@@ -561,6 +565,7 @@ public class HaloActivity extends SDLActivity {
         }
         HaloNotice.background(this);
         publishVideoVisibility(false);
+        BotRadio.foreground(false);
         rewardActivityResumed = false;
         bombAudioGeneration++;
         if (touchControls != null)
@@ -613,6 +618,7 @@ public class HaloActivity extends SDLActivity {
             lanBoardServer.stop();
             lanBoardServer = null;
         }
+        BotRadio.foreground(false);
         rewardActivityResumed = false;
         rewardAudioClosed = true;
         rewardEnhancementsLoaded = rewardReconLoaded = false;

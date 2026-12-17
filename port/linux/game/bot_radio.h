@@ -1,0 +1,186 @@
+/* Included by network_voice.c on the Android host. Use the ordinary voice
+ * downlink and mixer for each answer. No new packet or guest-side command. */
+#include "bots.h"
+#include "vip.h"
+#include "../../third_party/opus/include/opus.h"
+extern int host_android_radio(int op, int value, void *buffer, const unsigned char *roster);
+
+static struct {
+    boolean enabled, sending, pending, overflow;
+    long caller, caller_unit, machine, team;
+    long lives[BOTS_MAXIMUM], speaker, speaker_unit;
+    byte roster[BOTS_MAXIMUM];
+    long used, quiet, offset, length;
+    unsigned long last, submitted, next, human, cooldown;
+    word sequence[VOICE_MACHINES];
+    OpusDecoder *decoder;
+    short pcm[64000];
+    byte clip[4096];
+} radio;
+
+static boolean radio_bot(long machine)
+{
+    struct network_game *game=network_game_get_game();
+    return game && bots_machine_is_bot(machine) &&
+        (network_game_is_splitscreen_local() || game->machines[machine].machine_index == NONE);
+}
+
+static boolean radio_route(struct player_datum *from, struct player_datum *to)
+{
+    return from && to && from->team_index==to->team_index &&
+        distributed_living_unit(from)!=NONE && distributed_living_unit(to)!=NONE &&
+        voice_route_between(from,to)!=_voice_route_none;
+}
+
+static void radio_clear(void)
+{
+    if (radio.used) csmemset(radio.pcm,0,radio.used*sizeof(short));
+    radio.used=radio.quiet=0;
+    radio.overflow=FALSE;
+}
+
+static boolean radio_begin(long machine, struct player_datum **players)
+{
+    long i, count=0;
+    struct player_datum *from=players[machine];
+    if (!from || distributed_living_unit(from)==NONE ||
+        !voice_machine_player(machine,&radio.caller)) return FALSE;
+    csmemset(radio.roster,0,sizeof(radio.roster));
+    for (i=bots_first_machine();i<VOICE_MACHINES;i++) {
+        long slot=i-bots_first_machine();
+        if (radio_bot(i) && radio_route(from,players[i])) {
+            radio.roster[slot]=1;
+            radio.lives[slot]=players[i]->unit_index;
+            count++;
+        }
+    }
+    if (!count) return FALSE;
+    if (!radio.decoder) radio.decoder=opus_decoder_create(16000,1,NULL);
+    else opus_decoder_ctl(radio.decoder,OPUS_RESET_STATE);
+    if (!radio.decoder) return FALSE;
+    radio.machine=machine;
+    radio.caller_unit=from->unit_index;
+    radio.team=from->team_index;
+    return TRUE;
+}
+
+/* Only accepted human frames enter this path. Do not splice overlapping
+ * speakers into a sentence. Too-long turns are dropped rather than truncated. */
+static void radio_input(long machine,struct player_datum **players,byte const *packet,
+    long length,unsigned long now)
+{
+    short frame[320];
+    long i,peak=0;
+    if (!radio.enabled || radio.sending || radio_bot(machine)) return;
+    radio.human=now;
+    if (radio.length) radio.length=0;
+    if (radio.pending || (long)(radio.cooldown-now)>0 || voice_muted[machine]) return;
+    if (radio.used || radio.overflow) {
+        if (machine!=radio.machine) return;
+    } else if (!radio_begin(machine,players)) return;
+    radio.last=now;
+    if (opus_decode(radio.decoder,packet,(int)length,frame,320,0)!=320) {
+        radio.overflow=TRUE;
+        return;
+    }
+    for (i=0;i<320;i++) {
+        long v=frame[i];
+        if (v<0) v=-v;
+        if (v>peak) peak=v;
+    }
+    if (peak>520) radio.quiet=0;
+    else radio.quiet++;
+    if (!radio.used && peak<140) return;
+    if (radio.used+320>64000) radio.overflow=TRUE;
+    if (!radio.overflow) {
+        csmemcpy(radio.pcm+radio.used,frame,sizeof(frame));
+        radio.used+=320;
+    }
+}
+
+static boolean radio_current(long machine,long *bot_index)
+{
+    long caller;
+    struct player_datum *p=voice_machine_player(radio.machine,&caller);
+    struct player_datum *b=voice_machine_player(machine,bot_index);
+    return p && b && radio_bot(machine) && !radio_bot(radio.machine) &&
+        p->team_index==radio.team && caller==radio.caller && p->unit_index==radio.caller_unit &&
+        b->unit_index==radio.speaker_unit && !voice_muted[radio.machine] &&
+        !voice_machine_muted_for_everyone(radio.machine) && radio_route(p,b);
+}
+
+static void radio_answer(int response,unsigned long now)
+{
+    int slot=response/8-1, request=response%8, clip, phrase=0;
+    long index,machine=bots_first_machine()+slot;
+    real_point3d a,b;
+    real distance;
+    if (slot<0 || slot>=BOTS_MAXIMUM || !voice_machine_valid(machine) || !radio.roster[slot]) return;
+    radio.speaker_unit=radio.lives[slot];
+    if (!radio_current(machine,&index) || voice_machine_muted_for_everyone(machine)) return;
+    if (request==1) phrase=(int)((now/100)%4);
+    if (request==2) {
+        if (vip_player_is_vip(index)) phrase=vip_bot_evading(index)?11:vip_bot_waiting(index)?10:9;
+        else phrase=object_get(radio.speaker_unit)->object.parent_object_index!=NONE?16:17;
+    }
+    if (request==3) {
+        object_get_origin(radio.caller_unit,&a);
+        object_get_origin(radio.speaker_unit,&b);
+        distance=distance3d(&a,&b);
+        phrase=b.z>a.z+2?7:b.z<a.z-2?8:distance<3?4:distance<12?5:6;
+    }
+    if (request>=4) phrase=bots_radio_order(slot,index,radio.caller,(short)request)?request+8:15;
+    clip=request==0 ? slot : 127+phrase*6+slot%6;
+    radio.length=host_android_radio(3,clip,radio.clip,NULL);
+    radio.speaker=machine;
+    radio.offset=0;
+    radio.next=now;
+    radio.cooldown=now+1400;
+}
+
+static void radio_update(unsigned long now)
+{
+    int result=-1,burst=0;
+    long index;
+    if (voice_host() && voice_network_game() && !voice_in_lobby() && game_engine &&
+        game_engine_running() && game_engine_has_teams() && voice_settings_heard &&
+        voice_settings.mode!=_voice_mode_off && !config_boolean("network.online") &&
+        (network_game_is_splitscreen_local()?bots_wanted_count():bots_system_link_wanted_count())>0)
+        result=host_android_radio(0,0,NULL,NULL);
+    if (result<0) {
+        if (radio.enabled) {
+            host_android_radio(2,0,NULL,NULL);
+            if (radio.decoder) opus_decoder_destroy(radio.decoder);
+            csmemset(&radio,0,sizeof(radio));
+        }
+        return;
+    }
+    radio.enabled=TRUE;
+    if (radio.pending && now-radio.submitted>3500) {
+        host_android_radio(2,0,NULL,NULL);
+        radio.pending=FALSE;
+    }
+    if (result && radio.pending) {
+        radio.pending=FALSE;
+        if (result>1 && now-radio.human>=200) radio_answer(result,now);
+    }
+    if ((radio.used || radio.overflow) && (now-radio.last>=240 || radio.quiet>=17)) {
+        if (!radio.overflow && radio.used>=2560 && host_android_radio(1,radio.used,radio.pcm,radio.roster)>0) {
+            radio.pending=TRUE;
+            radio.submitted=now;
+        }
+        radio_clear();
+    }
+    if (!radio.length) return;
+    if (now-radio.human<200 || (long)(now-radio.next)>350 ||
+        !radio_current(radio.speaker,&index)) { radio.length=0;return; }
+    while (radio.length && (long)(now-radio.next)>=0 && burst++<4) {
+        int size=radio.clip[radio.offset++];
+        if (!size || radio.offset+size>=radio.length) { radio.length=0;break; }
+        radio.sending=TRUE;
+        voice_host_relay(radio.speaker,radio.sequence[radio.speaker]++,radio.clip+radio.offset,size);
+        radio.sending=FALSE;
+        radio.offset+=size;
+        radio.next+=20;
+    }
+}

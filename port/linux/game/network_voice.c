@@ -24,8 +24,8 @@ larger than the quality allows, no more than VOICE_FRAMES_PER_SECOND (with
 a little burst), only while voice is on, and no more than
 VOICE_MAXIMUM_TALKERS machines at once. A machine is sent voices once it
 has said it hears them (a frame, or an empty one every two seconds), so a
-build without voice chat is never sent any. The host relays only: it never
-decodes, and a machine's own voice never comes back to it.
+build without voice chat is never sent any. A machine's own voice never comes back to it. An Android host with bot
+radio enabled also decodes accepted team calls locally for bot names.
 
 Each machine decides only for itself: whether it talks (audio.voice_chat:
 push to talk, open mic, or not), how loud the others are
@@ -612,6 +612,11 @@ static short voice_host_talkers(
 	return count;
 }
 
+#ifdef HALO_ARM64_GUEST
+static void voice_host_relay(long speaker_machine,word sequence,byte const *packet,long length);
+#include "bot_radio.h"
+#endif
+
 /* (the host) a frame of a machine (its own, or a client's), checked, and
 sent to those that hear it */
 static void voice_host_relay(
@@ -645,6 +650,9 @@ static void voice_host_relay(
 	voice_machines[speaker_machine].talked = TRUE;
 	voice_machines[speaker_machine].talked_at = now;
 	voice_machine_players(players);
+#ifdef HALO_ARM64_GUEST
+    radio_input(speaker_machine,players,packet,length,now);
+#endif
 	/* (the lobby has no players' positions: the menus' game has players of
 	its own) */
 	if (!voice_in_lobby())
@@ -657,6 +665,10 @@ static void voice_host_relay(
 		if (!voice_machine_valid(listener) || listener == speaker_machine)
 			continue;
 		route = voice_route_between(players[speaker_machine], players[listener]);
+#ifdef HALO_ARM64_GUEST
+        if (radio.sending && (!players[listener] || !players[speaker_machine] ||
+            players[listener]->team_index!=players[speaker_machine]->team_index)) continue;
+#endif
 		if (route == _voice_route_none)
 			continue;
 		if (listener == local_machine)
@@ -912,7 +924,10 @@ void network_voice_update(
 	short local_machine = network_game_client_get_local_machine_index();
 	long index;
 
-	voice_audio_set_volume((float)PIN(config_real("audio.voice_volume"), 0.0, 2.0));
+	#ifdef HALO_ARM64_GUEST
+    radio_update(now);
+#endif
+    voice_audio_set_volume((float)PIN(config_real("audio.voice_volume"), 0.0, 2.0));
 	/* (a network game: the host's, or one joined) */
 	if (!voice_network_game() || local_machine == NONE)
 	{

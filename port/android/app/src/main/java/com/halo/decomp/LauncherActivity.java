@@ -1375,6 +1375,13 @@ public class LauncherActivity extends Activity {
         addDisplayCheck(displayChecks, "Show FPS", new File(dataRoot, "launcher_fps.enabled"), false);
         displayPanel.addView(lanText("Applies the next time you launch Halo.", 11));
 
+        LinearLayout botRadio = hudPanel();
+        toolsPage.addView(botRadio);
+        botRadio.addView(hudSection("BOT RADIO"));
+        addDisplayCheck(setupChecks(botRadio), "Listen for bot names when hosting",
+            new File(dataRoot, "bot_radio.enabled"), false);
+        botRadio.addView(lanText("Team games only. Tell your group first. The host processes team voice offline, without saving audio. Hold PTT, say a name or “Jenkins, radio check”, then release. Applies next launch.", 11));
+
         Button recordingStatusButton = new Button(this);
         recordingStatusButton.setText("RECORDING STATUS");
         hudButton(recordingStatusButton, false);

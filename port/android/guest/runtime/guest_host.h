@@ -82,6 +82,7 @@ int host_sdl_show_toast(const char *message, int duration, int gravity, int x, i
 /* Local, award-only Android speech callout; 3 or 5, never host networking. */
 int host_android_announce_killstreak(int award);
 int host_android_announce_bomb(int event);
+int host_android_radio(int op, int value, void *buffer, const unsigned char *roster);
 /* Special title-only launch: begin recording the real menu sound. */
 void host_android_title_ready(void);
 int host_sdl_show_simple_message_box(unsigned int flags, const char *title, const char *message);

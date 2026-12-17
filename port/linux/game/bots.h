@@ -51,6 +51,9 @@ void bots_network_player(long bot_index, struct network_player *player);
 tick, into the actions of the players by their index; nothing outside a
 local game */
 void bots_update_actions(struct player_action *actions);
+#ifdef HALO_ARM64_GUEST
+boolean bots_radio_order(long slot,long player_index,long caller,short order);
+#endif
 
 /* Ground and validate a complete walkable route for an authored objective.
  * Cover chooses existing map locations, never an untested offset through a wall. */
