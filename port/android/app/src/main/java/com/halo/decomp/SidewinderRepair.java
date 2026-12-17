@@ -94,6 +94,33 @@ final class SidewinderRepair {
 
     private SidewinderRepair() { }
 
+    // The game reuses expanded files by embedded checksum. A repaired original
+    // can have the very same header. Invalidate only matching scratch headers,
+    // never checkpoints, profiles, or the installed source maps.
+    static void invalidateCache(File root, String target) throws IOException {
+        File save = new File(root, "save"), dir = new File(save, "z");
+        if (!dir.isDirectory()) return;
+        if (Files.isSymbolicLink(save.toPath()) || Files.isSymbolicLink(dir.toPath()))
+            throw new IOException("Unsafe game cache folder.");
+        for (int i = 0; i < 6; i++) {
+            File slot = new File(dir, "cache00" + i + ".map");
+            if (Files.isSymbolicLink(slot.toPath()) || !slot.isFile() || slot.length() < HEADER_BYTES) continue;
+            try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(slot, "rw")) {
+                byte[] header = new byte[HEADER_BYTES];
+                file.readFully(header);
+                String name;
+                try { name = detect(header); }
+                catch (IOException unusedOrMenu) { continue; }
+                if (target == null ? !name.equals("wizard.map") &&
+                        !java.util.Arrays.asList(CAMPAIGN_MAP_FILES).contains(name) : !name.equals(target))
+                    continue;
+                file.seek(0);
+                file.write(new byte[HEADER_BYTES]);
+                file.getFD().sync();
+            }
+        }
+    }
+
     /** Read identity from the cache, never its document/ZIP filename. */
     static String detect(byte[] header) throws IOException {
         if (header.length != HEADER_BYTES || !matches(header, 0, "daeh") ||
@@ -191,11 +218,18 @@ final class SidewinderRepair {
             if (!expectedScenario.equalsIgnoreCase(name))
                 throw new IOException("This map is " + name + ", not " + title + ".");
 
+            // Mirror the native cache slot selection and multiplayer build list.
+            boolean campaign = java.util.Arrays.asList(CAMPAIGN_MAP_FILES).contains(targetMap);
+            if ((u32(header, 0x60) & 0xffff) != (campaign ? 0 : 1))
+                throw new IOException(title + " has the wrong scenario type.");
+            if (!campaign && !(header[0x40 + 13] == 0 && (matches(header, 0x40, "01.01.14.2342")
+                    || matches(header, 0x40, "01.10.12.2276") || matches(header, 0x40, "01.08.15.1749"))))
+                throw new IOException(title + " is not a supported Xbox multiplayer build.");
             long expectedSize = u32(header, 8);
             long tagOffset = u32(header, 0x10);
             long tagSize = u32(header, 0x14);
             if (expectedSize < HEADER_BYTES + TAG_HEADER_BYTES ||
-                expectedSize > MAX_DECOMPRESSED_BYTES ||
+                expectedSize >= (campaign ? MAX_DECOMPRESSED_BYTES : 0x02f00000L) || tagSize > 0x1600000L ||
                 tagOffset < HEADER_BYTES || tagSize < TAG_HEADER_BYTES ||
                 tagOffset > expectedSize - tagSize)
                 throw new IOException(title + " has an invalid cache/tag range.");
@@ -313,6 +347,11 @@ final class SidewinderRepair {
 
     private static synchronized Result install(InputStream source, File dataRoot,
             String targetMap, boolean keepEarlierBackups) throws IOException {
+        return install(source, dataRoot, targetMap, keepEarlierBackups, null);
+    }
+
+    static synchronized Result install(InputStream source, File dataRoot,
+            String targetMap, boolean keepEarlierBackups, byte[] expectedHash) throws IOException {
         String scenario = scenarioFor(targetMap);
         String title = titleFor(targetMap);
         if (source == null)
@@ -359,10 +398,13 @@ final class SidewinderRepair {
             }
             long decoded = validate(staged.toFile(), targetMap);
             byte[] hash = digest.digest();
+            if (expectedHash != null && !MessageDigest.isEqual(expectedHash, hash))
+                throw new IOException("Downloaded map changed before installation.");
             StringBuilder sha = new StringBuilder(hash.length * 2);
             for (byte value : hash)
                 sha.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xFF));
 
+            invalidateCache(dataRoot, targetMap);
             if (Files.exists(target)) {
                 moveInSameDirectory(target, previous);
                 madeBackup = true;
@@ -406,6 +448,7 @@ final class SidewinderRepair {
         if (Files.exists(current) && (!Files.isRegularFile(current)
             || Files.isSymbolicLink(current)))
             throw new IOException("The current " + title + " map cannot be safely restored.");
+        invalidateCache(dataRoot, targetMap);
         boolean retainedNew = false;
         if (Files.exists(current)) {
             moveInSameDirectory(current, replaced);

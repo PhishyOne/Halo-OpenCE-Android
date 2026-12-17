@@ -142,7 +142,10 @@ final class LanMapRepair {
                 List<LanCustomMapTransfer.Source> custom =
                     LanCustomMapTransfer.catalog(root, selected, this::progress, () -> stopped);
                 LanMapTransfer.canceled(() -> stopped);
-                if (sources.isEmpty() && custom.isEmpty()) throw new IOException("No selected maps passed verification.");
+                Set<String> skipped = new LinkedHashSet<>(originals);
+                for (LanMapTransfer.Source source : sources) skipped.remove(LanMapTransfer.name(source.offer.id));
+                String excluded = skipped.isEmpty() ? "" : "\nUnavailable or failed verification: " + String.join(", ", skipped);
+                if (sources.isEmpty() && custom.isEmpty()) throw new IOException("No selected maps passed verification." + excluded);
                 LanMapServer next = new LanMapServer(); server = next;
                 LanMapTransfer.canceled(() -> stopped);
                 String ips = next.start(sources, custom);
@@ -152,7 +155,7 @@ final class LanMapRepair {
                     worker = null;
                     if (stopped || activity.isDestroyed()) { finish("Sharing stopped.", false); return; }
                     status.setText("Your IP: " + ips + "\nSharing " + sources.size() + " original and " +
-                        custom.size() + " custom files. Friends: use Repair From Host or Receive Maps. Keep this screen open.");
+                        custom.size() + " custom files. Friends: use Repair From Host or Receive Maps. Keep this screen open." + excluded);
                 });
             } catch (Exception error) { activity.runOnUiThread(() -> finish(stopped ? "Sharing stopped." : error.getMessage(), false)); }
         }, "Halo-map-share-start");
@@ -316,15 +319,28 @@ final class LanMapRepair {
                 LanMapTransfer.Connect connection = LanMapTransfer.repairConnection(host);
                 List<LanMapTransfer.Offer> offers = LanMapTransfer.list(connection);
                 if (offers.isEmpty()) throw new IOException("This host has no verified maps to share");
+                List<String> offeredNames = new ArrayList<>();
+                for (LanMapTransfer.Offer offer : offers) offeredNames.add(LanMapTransfer.name(offer.id));
+                report.append("Host offered ").append(String.join(", ", offeredNames)).append("\n");
                 for (LanMapTransfer.Offer offer : offers) {
                     LanMapTransfer.canceled(() -> stopped);
                     progress("Checking your " + SidewinderRepair.titleFor(LanMapTransfer.name(offer.id)) + "...");
-                    if (LanMapTransfer.healthy(root, offer)) { kept++; continue; }
+                    String name = LanMapTransfer.name(offer.id);
+                    if (LanMapTransfer.identical(root, offer, () -> stopped)) {
+                        SidewinderRepair.invalidateCache(root, name);
+                        report.append(name).append(" matches host\n");
+                        kept++;
+                        continue;
+                    }
+                    if (new File(new File(root, "maps"), name).exists() &&
+                            !confirmation(activity, () -> stopped).replace(name, offer.size, false))
+                        throw new IOException("Kept your copy of " + name + ".");
                     File downloaded = LanMapTransfer.download(connection, offer, root, this::progress, () -> stopped);
-                    LanMapTransfer.install(downloaded, root, () -> stopped); repaired++;
+                    LanMapTransfer.installOffer(downloaded, root, offer, () -> stopped); repaired++;
+                    report.append(name).append(" repaired\n");
                 }
                 report.append("✓ Repaired ").append(repaired).append(" maps; kept ").append(kept)
-                    .append(" healthy maps. Host offered ").append(offers.size()).append("/"+LanMapTransfer.ORIGINAL_MAPS.length+" maps.\n");
+                    .append(" identical maps and refreshed their caches. Host offered ").append(offers.size()).append("/"+LanMapTransfer.ORIGINAL_MAPS.length+" maps.\n");
             } catch (Exception failure) {
                 report.append(stopped ? "Paused" : "Transfer stopped").append(" after ").append(repaired)
                     .append(" repairs. Completed repairs are kept.\n")

@@ -228,6 +228,9 @@ which are anyone's files; its inflate needs about 40 KB of ZLIB_BUFFER_SIZE,
 and frees what it takes in the reverse order, as cache_copy_compressed_free
 wants */
 #include "../../port/third_party/zlib/zlib_prefixed.h"
+#ifdef HALO_ANDROID
+#include "android_raw_map.h" /* port: accept the same raw Xbox caches as the launcher */
+#endif
 
 #include <xtl.h>
 
@@ -1563,6 +1566,11 @@ static void cache_copy_run_decompression(
 
 		SleepEx(0, TRUE);
 		cache_copy_update_write_buffers(self);
+#ifdef HALO_ANDROID
+		/* port: the last write has been issued. No further input is needed. */
+		if (!self->write_bytes_left)
+			break;
+#endif
 
 		if (!zlib_stream->avail_in)
 		{
@@ -1616,7 +1624,27 @@ static void cache_copy_run_decompression(
 		if (self->write_requests_pending > 1)
 			decompressor_timer_start(_decompressor_timer_zlib_during_write_file);
 
+#ifdef HALO_ANDROID
+		/* port: a final read may be shorter than FILE_BLOCK_SIZE. Do not
+		decode stale bytes beyond EOF. A full-size original has no zlib layer. */
+		{
+			long left = self->read_file_size - (long)sizeof(self->header) - (long)zlib_stream->total_in;
+			if (left <= 0)
+				zlib_result = Z_DATA_ERROR;
+			else
+			{
+				if (zlib_stream->avail_in > (uInt)left)
+					zlib_stream->avail_in = (uInt)left;
+				if (self->read_file_size == self->header.size)
+					zlib_result = android_raw_map_chunk(zlib_stream, self->header.size,
+						self->header.tag_data_offset, self->header.tag_data_size);
+				else
+					zlib_result = inflate(zlib_stream, 0);
+			}
+		}
+#else
 		zlib_result = inflate(zlib_stream, 0);
+#endif
 
 		decompressor_timer_stop(_decompressor_timer_zlib);
 		if (self->write_requests_pending > 1)

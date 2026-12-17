@@ -18,6 +18,8 @@ public final class LanMapTransferTest {
         byte[] b = new byte[size]; ByteBuffer v = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
         System.arraycopy(new byte[]{'d','a','e','h'},0,b,0,4);v.putInt(4,5);v.putInt(8,size);v.putInt(16,2304);v.putInt(20,128);
         System.arraycopy(name.getBytes(java.nio.charset.StandardCharsets.US_ASCII),0,b,32,name.length());
+        System.arraycopy("01.01.14.2342".getBytes(java.nio.charset.StandardCharsets.US_ASCII),0,b,64,13);
+        if (!Arrays.asList(SidewinderRepair.CAMPAIGN_MAP_FILES).contains(name+".map")) b[96] = 1;
         System.arraycopy(new byte[]{'t','o','o','f'},0,b,2044,4);v.putInt(2316,17);
         System.arraycopy(new byte[]{'s','g','a','t'},0,b,2336,4); return b;
     }
@@ -92,7 +94,14 @@ public final class LanMapTransferTest {
             Files.write(maps.resolve("c10.map"),new byte[2048]);
             List<LanMapTransfer.Source> sources=LanMapTransfer.catalog(host.toFile(),s->{},()->false);
             check(sources.size()==1 && sources.get(0).offer.id==3,"Only valid maps advertised");
-            byte[] wizard=map("wizard",65536);Files.write(maps.resolve("wizard.map"),wizard);
+            byte[] wizard=map("wizard",65536);
+            byte[] wrongBuild=wizard.clone();wrongBuild[64]='9';
+            Files.write(maps.resolve("wizard.map"),wrongBuild);
+            reject(() -> SidewinderRepair.validate(maps.resolve("wizard.map").toFile(),"wizard.map"),"Unsupported Wizard build accepted");
+            byte[] wrongType=wizard.clone();wrongType[96]=0;
+            Files.write(maps.resolve("wizard.map"),wrongType);
+            reject(() -> SidewinderRepair.validate(maps.resolve("wizard.map").toFile(),"wizard.map"),"Campaign mislabeled Wizard");
+            Files.write(maps.resolve("wizard.map"),wizard);
             List<LanMapTransfer.Source> wizardOnly=LanMapTransfer.catalog(host.toFile(),
                 Collections.singleton("wizard.map"),s->{},()->false);
             check(wizardOnly.size()==1&&LanMapTransfer.name(wizardOnly.get(0).offer.id).equals("wizard.map"),"Wizard is individually shareable");
@@ -103,7 +112,43 @@ public final class LanMapTransferTest {
                 LanMapTransfer.install(part,client.toFile(),()->false);
                 check(Arrays.equals(wizard,Files.readAllBytes(client.resolve("maps/wizard.map"))),"Wizard delivered, validated and installed");
             }
-            Files.delete(maps.resolve("wizard.map"));
+            Path cache = Files.createDirectories(client.resolve("save/z"));
+            Path checkpoint = cache.resolve("checkpoint.sav");
+            Files.write(checkpoint, new byte[]{7,8,9});
+            Path other = cache.resolve("cache004.map");
+            byte[] unrelated = map("ratrace", 65536);
+            Files.write(other, unrelated);
+            for (String scenario : new String[]{"wizard", "a50", "b30", "d20", "d40"}) {
+                String filename = scenario + ".map";
+                byte[] original = map(scenario, 65536), stale = original.clone();
+                stale[32768] = 9;
+                Files.write(maps.resolve(filename), original);
+                Path local = client.resolve("maps/" + filename);
+                Files.write(local, stale);
+                Path slot = cache.resolve(scenario.equals("wizard") ? "cache003.map" : "cache000.map");
+                Files.write(slot, stale);
+                SidewinderRepair.validate(local.toFile(), filename);
+                try (Peer peer = new Peer(LanMapTransfer.catalog(host.toFile(), Collections.singleton(filename), s->{}, ()->false))) {
+                    LanMapTransfer.Offer o = LanMapTransfer.list(peer.connection()).get(0);
+                    check(!LanMapTransfer.identical(client.toFile(), o, ()->false), "Same-size difference missed " + filename);
+                    File part = LanMapTransfer.download(peer.connection(), o, client.toFile(), s->{}, ()->false);
+                    Files.write(part.toPath(), stale);
+                    reject(() -> LanMapTransfer.installOffer(part, client.toFile(), o, ()->false), "Staged change accepted");
+                    check(Files.readAllBytes(slot)[0] == 'd' && Arrays.equals(Files.readAllBytes(local), stale), "Changed before verify");
+                    Files.write(part.toPath(), original);
+                    LanMapTransfer.installOffer(part, client.toFile(), o, ()->false);
+                    check(LanMapTransfer.identical(client.toFile(), o, ()->false), "Replacement failed " + filename);
+                    check(Arrays.equals(Files.readAllBytes(client.resolve("maps/"+filename+".previous")), stale), "Backup failed");
+                    check(Files.readAllBytes(slot)[0] == 0, "Stale cache survived");
+                    check(Arrays.equals(Files.readAllBytes(other), unrelated), "Unrelated map changed");
+                    check(Arrays.equals(Files.readAllBytes(checkpoint), new byte[]{7,8,9}), "Checkpoint changed");
+                }
+                Files.delete(client.resolve("maps/"+filename+".previous"));
+                Files.delete(local);
+                if (scenario.equals("b30")) Files.write(maps.resolve(filename), good);
+                else Files.delete(maps.resolve(filename));
+            }
+            sources=LanMapTransfer.catalog(host.toFile(),s->{},()->false);
             LanMapTransfer.Offer offer=sources.get(0).offer;
             check(response(request(255,offer.digest,0,100),sources)==LanMapTransfer.DENIED,"Unknown ID");
             check(response(request(3,offer.digest,-1,100),sources)==LanMapTransfer.DENIED,"Negative offset");

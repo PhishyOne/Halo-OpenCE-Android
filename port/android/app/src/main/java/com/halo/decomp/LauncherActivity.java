@@ -2045,6 +2045,23 @@ public class LauncherActivity extends Activity {
             failed.setTextColor(HUD_WARNING);
             stockMapResults.addView(failed);
         }
+        for (boolean campaign : new boolean[] {true, false}) {
+            java.util.List<String> levels = java.util.Arrays.asList(SidewinderRepair.CAMPAIGN_MAP_FILES);
+            int count = 0, total = 0;
+            StringBuilder names = new StringBuilder();
+            for (CampaignMapTransfer.Check check : checks) {
+                if (levels.contains(check.filename) != campaign) continue;
+                total++;
+                if (check.passed) {
+                    if (count++ > 0) names.append(", ");
+                    names.append(check.title);
+                }
+            }
+            TextView group = lanText((campaign ? "Campaign" : "Multiplayer") + " passed " +
+                count + "/" + total + (count > 0 ? "\n" + names : ""), 12);
+            group.setTextColor(HUD_TEXT);
+            stockMapResults.addView(group);
+        }
     }
 
     private static CharSequence readableMapStatus(String message) {
@@ -2521,9 +2538,42 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    private void checkMapRecovery() {
+        if (dataRoot == null || repairBusy || gameProcessStatus() != 0 || isFinishing() || isDestroyed()) return;
+        android.content.SharedPreferences prefs = getSharedPreferences("map-recovery", MODE_PRIVATE);
+        File failure = new File(dataRoot, "map-load-failed.txt");
+        try {
+            if (!prefs.getBoolean("refreshed125", false)) {
+                SidewinderRepair.invalidateCache(dataRoot, null);
+                prefs.edit().putBoolean("refreshed125", true).apply();
+            }
+            if (!failure.isFile() || failure.length() > 160 ||
+                    java.nio.file.Files.isSymbolicLink(failure.toPath())) return;
+            java.util.List<String> lines = java.nio.file.Files.readAllLines(failure.toPath());
+            if (lines.size() != 2 || !lines.get(0).matches("[a-zA-Z0-9_ .-]{1,63}") ||
+                    !lines.get(1).matches("[a-z ]{1,64}")) return;
+            String name = lines.get(0).toLowerCase(java.util.Locale.ROOT) + ".map";
+            String title = SidewinderRepair.titleFor(name);
+            boolean stock = java.util.Arrays.asList(LanMapTransfer.ORIGINAL_MAPS).contains(name);
+            if (stock) SidewinderRepair.invalidateCache(dataRoot, name);
+            String action = lines.get(1).equals("writing the cache") ?
+                "Check free storage and retry." : stock ?
+                "Retry once. If it fails again, use Tools → Check My Maps and Repair From Host for " + name + "." :
+                "Check the installed map and available storage.";
+            new HaloDialog.Builder(this).setTitle("Map load failed")
+                .setMessage(title + " failed while " + lines.get(1) + ".\n\n" + action)
+                .setPositiveButton("OK", null).show();
+            failure.delete();
+        } catch (java.io.IOException unavailable) {
+            android.util.Log.w("Halo", "Could not refresh map cache", unavailable);
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        checkMapRecovery();
+        handler.postDelayed(this::checkMapRecovery, 1200);
         launcherResumed = true;
         if (lobbyGameStarted && lobbyUi != null) {
             // Recording consent may briefly resume this Activity before :game has focus.

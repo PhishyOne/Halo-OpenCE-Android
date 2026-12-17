@@ -392,6 +392,7 @@ symbols in this file:
 #include "launcher_match_presets.h"
 #include "launcher_match_rules.h"
 #include "launcher_lan.h" /* port: Android launcher System Link handoff */
+#include "android_map_status.h" /* port: last campaign transition */
 #endif
 #include "network_coop.h"
 #include "coop_scripts.h" /* port: port/linux/game/coop_scripts.c */
@@ -2414,6 +2415,10 @@ static void main_won_map_private(
 	short level;
 	short local_player_index;
 
+#ifdef HALO_ANDROID
+	/* port: note the outgoing level before any save or next-map work. */
+	android_map_stage(game_loaded_level_path(), "finishing the level");
+#endif
 	/* port: when a network co-op level is won, the round ends for everyone as
 	in multiplayer, back to the lobby, and the next round is the campaign's
 	next level (The Maw's: The Pillar of Autumn). A level not in the campaign

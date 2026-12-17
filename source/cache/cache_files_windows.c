@@ -193,6 +193,45 @@ symbols in this file:
 #include "custom_edition_cache.h" /* port: port/linux/game/custom_edition_cache.c */
 
 #include <xtl.h>
+#ifdef HALO_ANDROID
+/* port: retain only the current map and phase, never profile or player data. */
+#include <stdio.h>
+#include <stdlib.h>
+#include "android_map_status.h"
+static char android_map_name[64] = "unknown";
+static const char *android_map_phase = "opening";
+
+static void android_write_map_status(const char *filename)
+{
+	const char *root = getenv("HALO_DATA_ROOT");
+	char path[640];
+	FILE *out;
+
+	if (!root || !*root || snprintf(path, sizeof(path), "%s/%s", root, filename) >= (int)sizeof(path))
+		return;
+	out = fopen(path, "wb");
+	if (out)
+	{
+		fprintf(out, "%s\n%s\n", android_map_name, android_map_phase);
+		fclose(out);
+	}
+}
+
+void android_map_stage(const char *map, const char *stage)
+{
+	const char *name = map ? tag_name_strip_path(map) : NULL;
+
+	if (name && name[0])
+		snprintf(android_map_name, sizeof(android_map_name), "%.63s", name);
+	android_map_phase = stage;
+	android_write_map_status("last-map-stage.txt");
+}
+
+void android_map_failed(void)
+{
+	android_write_map_status("map-load-failed.txt");
+}
+#endif
 
 /* ---------- constants */
 
@@ -598,6 +637,10 @@ boolean cache_files_precache_map_begin(
 	boolean copy_map)
 {
 	const char *cache_map_name = tag_name_strip_path(map_name);
+#ifdef HALO_ANDROID
+	/* port: name the actual requested map, including a campaign prefetch. */
+	android_map_stage(map_name, "opening the map");
+#endif
 
 	/* port: a Halo Custom Edition map (custom_maps\<name>) this machine has
 	not is missing, as a map not on the DVD is: never the game's own map of
@@ -674,6 +717,10 @@ boolean cache_files_precache_map_begin(
 				sizeof(cache_file_globals.copying_to_map_file_name) - 1] = 0;
 			cache_file_get_map_path(cache_map_name, path);
 			error(_error_silent, "starting precaching of map '%s'", cache_map_name);
+#ifdef HALO_ANDROID
+			/* port: distinguish a bad source from a later scenario failure. */
+			android_map_stage(map_name, "expanding the map");
+#endif
 			cache_copy_begin(
 				buffer,
 				buffer_size,
@@ -926,11 +973,24 @@ short cache_files_precache_map_status(
 	switch (cache_copy_get_status(progress))
 	{
 		case _cache_copy_bad_file_failure:
+#ifdef HALO_ANDROID
+			/* port: preserve the specific failing step across process exit. */
+			android_map_stage(cache_file_globals.copying_to_map_file_name, "decoding map data");
+			break;
+#endif
 		case _cache_copy_read_failure:
+#ifdef HALO_ANDROID
+			/* port: a device read failure is distinct from decoding. */
+			android_map_stage(cache_file_globals.copying_to_map_file_name, "reading map data");
+#endif
 			status = _cached_map_file_failed;
 			break;
 
 		case _cache_copy_write_failure:
+#ifdef HALO_ANDROID
+			/* port: point the player to local storage, not an unnecessary transfer. */
+			android_map_stage(cache_file_globals.copying_to_map_file_name, "writing the cache");
+#endif
 			cached_map_file_invalidate(cache_file_globals.copying_to_map_file_index);
 			status = _cached_map_file_failed;
 			break;

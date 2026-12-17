@@ -170,8 +170,22 @@ final class LanMapTransfer {
         }
     }
     static boolean healthy(File root, Offer offer) {
-        try { SidewinderRepair.validate(new File(new File(root, "maps"), name(offer.id)), name(offer.id)); return true; }
+        try { return identical(root, offer, () -> false); }
         catch (IOException bad) { return false; }
+    }
+    static boolean identical(File root, Offer offer, Stop stop) throws IOException {
+        File dir = new File(root, "maps"), file = new File(dir, name(offer.id));
+        safe(dir, true);
+        safe(file, false);
+        return file.isFile() && file.length() == offer.size &&
+            MessageDigest.isEqual(hash(file, stop), offer.digest);
+    }
+    static void installOffer(File downloaded, File root, Offer offer, Stop stop) throws IOException {
+        canceled(stop);
+        try (InputStream in = new FileInputStream(downloaded)) {
+            SidewinderRepair.install(in, root, name(offer.id), true, offer.digest);
+        }
+        Files.delete(downloaded.toPath());
     }
     private static void safe(File f, boolean directory) throws IOException {
         if (Files.isSymbolicLink(f.toPath()) || (f.exists() && (directory ? !f.isDirectory() : !f.isFile())))

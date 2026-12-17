@@ -47,6 +47,7 @@ public final class SidewinderRepairTest {
         put32(header, 0x14, 128);
         putAscii(header, 0x20, scenario);
         putAscii(header, 0x40, "01.10.12.2276");
+        if (scenario.equals("sidewinder")) put32(header, 0x60, 1);
         putAscii(header, 0x7FC, "toof");
         put32(body, 256 + 0x0C, 42);
         putAscii(body, 256 + 0x20, goodTag ? "sgat" : "FAIL");

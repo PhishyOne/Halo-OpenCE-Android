@@ -25,6 +25,7 @@ public final class HaloDiagnosticsTest {
             Path maps=Files.createDirectory(root.resolve("maps"));
             Path custom=Files.createDirectory(root.resolve("custom_maps"));
             Files.write(maps.resolve("sidewinder.map"),new byte[17]);
+            Files.writeString(root.resolve("last-map-stage.txt"),"b30\ndecoding map data\n");
             Files.write(custom.resolve("gephyrophobia.map"),new byte[43]);
             Files.writeString(root.resolve("config.toml"),
                 "[network]\npassword=\"SECRET_DONT_EXPORT\"\n");
@@ -58,6 +59,7 @@ public final class HaloDiagnosticsTest {
             HaloDiagnostics.write(root.toFile(),out);
             String report=out.toString(StandardCharsets.UTF_8);
             check(report.contains("sidewinder.map"),"Missing Xbox map inventory");
+            check(report.contains("Last map: b30 / decoding map data"), "Failed campaign stage lost");
             check(report.contains("## Recording event history"),"Recording history section missing");
             check(report.contains("encoder_error what=1 extra=-1007"),"Recording failure not exported");
             check(report.contains("session-1795990000000.mp4 (0 bytes)"), "Empty recording hidden from diagnosis");

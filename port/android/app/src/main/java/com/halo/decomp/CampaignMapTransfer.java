@@ -30,12 +30,18 @@ final class CampaignMapTransfer {
 
     static java.util.List<Check> checks(File root, Progress progress) {
         java.util.List<Check> results = new java.util.ArrayList<>();
-        String[] campaign = SidewinderRepair.CAMPAIGN_MAP_FILES;
-        for (int i = 0; i <= campaign.length; i++) {
-            String name = i == campaign.length ? SidewinderRepair.SIDEWINDER_MAP : campaign[i];
-            if (progress != null) progress.checking(name, i + 1, campaign.length + 1);
+        java.util.List<String> names = new java.util.ArrayList<>(
+            java.util.Arrays.asList(SidewinderRepair.CAMPAIGN_MAP_FILES));
+        for (LauncherMatch.MapChoice map : LauncherMatch.STOCK) names.add(map.id + ".map");
+        int index = 0;
+        for (String name : names) {
+            index++;
+            if (progress != null) progress.checking(name, index, names.size());
             try {
-                File file = checkedMap(root, name);
+                File maps = new File(root, "maps");
+                if (root == null || Files.isSymbolicLink(maps.toPath()))
+                    throw new IOException("Game data unavailable");
+                File file = new File(maps, name);
                 SidewinderRepair.validate(file, name);
                 results.add(new Check(name, true, "File check passed"));
             } catch (IOException failure) {

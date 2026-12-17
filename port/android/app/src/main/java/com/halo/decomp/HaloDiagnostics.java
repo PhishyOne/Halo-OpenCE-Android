@@ -99,6 +99,15 @@ final class HaloDiagnostics {
         report.append("This report was saved at the player's request.\n");
         report.append("Check it for private information before sending it.\n\n");
 
+        File stage = safeRegular(root, "last-map-stage.txt");
+        if (stage != null && stage.length() <= 160) {
+            try {
+                List<String> lines = Files.readAllLines(stage.toPath());
+                if (lines.size() == 2 && lines.get(0).matches("[a-zA-Z0-9_ .-]{1,63}") &&
+                        lines.get(1).matches("[a-z ]{1,64}"))
+                    report.append("Last map: ").append(lines.get(0)).append(" / ").append(lines.get(1)).append("\n");
+            } catch (IOException unavailable) { /* other diagnostics are still useful */ }
+        }
         for (String directoryName : new String[] {"maps", "custom_maps"}) {
             report.append("## ").append(directoryName).append(" inventory\n");
             File directory = new File(root, directoryName);

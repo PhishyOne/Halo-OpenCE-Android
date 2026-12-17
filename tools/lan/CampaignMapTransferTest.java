@@ -30,6 +30,8 @@ public final class CampaignMapTransferTest {
     private static byte[] xboxMap(String name) throws IOException {
         byte[] header=new byte[2048],body=new byte[8192];
         byte[] ascii=name.getBytes(StandardCharsets.US_ASCII);
+        if (name.equals("sidewinder")) header[96] = 1;
+        System.arraycopy("01.01.14.2342".getBytes(StandardCharsets.US_ASCII),0,header,64,13);
         System.arraycopy("daeh".getBytes(StandardCharsets.US_ASCII),0,header,0,4);
         put32(header,4,5);
         put32(header,8,header.length+body.length);

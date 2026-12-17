@@ -19,6 +19,8 @@ public final class CampaignRepairImportTest {
         System.arraycopy("daeh".getBytes(StandardCharsets.US_ASCII), 0, header, 0, 4);
         System.arraycopy("toof".getBytes(StandardCharsets.US_ASCII), 0, header, 2044, 4);
         System.arraycopy(name.getBytes(StandardCharsets.US_ASCII), 0, header, 32, name.length());
+        if (name.equals("sidewinder")) header[96] = 1;
+        System.arraycopy("01.01.14.2342".getBytes(StandardCharsets.US_ASCII),0,header,64,13);
         put32(header, 4, 5); put32(header, 8, 10240); put32(header, 16, 2304); put32(header, 20, 128);
         put32(body, 268, 17);
         System.arraycopy("sgat".getBytes(StandardCharsets.US_ASCII), 0, body, 288, 4);
@@ -89,7 +91,13 @@ public final class CampaignRepairImportTest {
                 new ByteArrayInputStream(new byte[1]), 16, new long[]{3L * 1024 * 1024 * 1024});
             rejects(() -> total.read(), "Pack budget not enforced");
             java.util.List<CampaignMapTransfer.Check> audit = CampaignMapTransfer.checks(root.toFile(), null);
-            check(audit.size() == 11, "Audit must include ten campaign maps plus Sidewinder");
+            check(audit.size() == 23, "Audit must include ten campaign and thirteen multiplayer maps");
+            for (String name : SidewinderRepair.CAMPAIGN_MAP_FILES)
+                check(audit.stream().filter(c -> c.filename.equals(name)).count() == 1, "Missing campaign " + name);
+            for (LauncherMatch.MapChoice choice : LauncherMatch.STOCK)
+                check(audit.stream().filter(c -> c.filename.equals(choice.id + ".map")).count() == 1, "Missing " + choice.id);
+            check(audit.stream().anyMatch(c -> c.filename.equals("wizard.map") && !c.passed),
+                "Missing Wizard must appear as failed");
             check(audit.get(4).passed && audit.get(4).title.equals("Assault on the Control Room"), "Structured PASS wrong");
             check(!audit.get(6).passed && audit.get(6).filename.equals("c20.map"), "Structured FAIL wrong");
         } finally {

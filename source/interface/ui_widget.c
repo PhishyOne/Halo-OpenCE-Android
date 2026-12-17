@@ -683,6 +683,7 @@ struct widget_instance;
 #ifdef HALO_ANDROID
 #include <stdlib.h>
 extern void host_android_title_ready(void);
+#include "android_map_status.h" /* port: report failed loads to the launcher */
 #endif
 
 /* port: port/linux/game/menu_functions.c: a text's colour in place of its
@@ -4746,9 +4747,16 @@ void display_error_abort_to_dashboard(
 void display_error_damaged_media(
 	void)
 {
+#ifdef HALO_ANDROID
+	/* port: the Xbox dashboard error loop never returns. Only the Android
+	game process ends here. Do not resume a partially loaded scenario. */
+	android_map_failed();
+	exit(1);
+#else
 	display_error_abort_to_dashboard(_error_media_damaged, FALSE);
 	input_frame_end();
 	main_loop_of_death();
+#endif
 
 	return;
 }

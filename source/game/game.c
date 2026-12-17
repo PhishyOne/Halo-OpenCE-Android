@@ -186,6 +186,9 @@ struct game_options;
 #include "units/units.h"
 #include "units/vehicles.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#ifdef HALO_ANDROID
+#include "android_map_status.h" /* port: launcher load diagnostics */
+#endif
 #ifdef HALO_PROFILE
 #include "profile_console.h" /* port: port/linux/game/profile_console.c */
 #endif
@@ -646,10 +649,25 @@ boolean game_load(
 
 	random_seed_debug_log(TRUE);
 	csmemcpy(&game_globals->options, options, sizeof(*options));
+#ifdef HALO_ANDROID
+	/* port: cover maps already cached and therefore never precached. */
+	android_map_stage(options->map_name, "loading the scenario");
+#endif
 	if (scenario_load(options->map_name))
 	{
 		game_globals->map_loaded = TRUE;
+#ifdef HALO_ANDROID
+		/* port: distinguish a later in-level failure from a load failure. */
+		android_map_stage(options->map_name, "scenario loaded");
+#endif
 	}
+#ifdef HALO_ANDROID
+	else
+	{
+		/* port: preserve the game's normal error handling on a failed load. */
+		android_map_failed();
+	}
+#endif
 
 	return game_globals->map_loaded;
 }
