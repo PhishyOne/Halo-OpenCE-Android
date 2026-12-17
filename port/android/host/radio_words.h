@@ -2,6 +2,7 @@
    here still selects exactly one roster slot. No fuzzy name matching. */
 #include <string.h>
 #include <stdio.h>
+#include "../../linux/game/radio_codes.h"
 
 static const char *const radio_names[] = {
 		"johnson", "jenkins", "mendoza", "bis sent tea|be sent tea|vincent|bis", "stacker", "pulaski|paul ask key",
@@ -320,12 +321,22 @@ static const struct { const char *phrase; int intent; } radio_phrases[] = {
     {"defend the v i p",31},
     {"cover the v i p",31},
     {"follow the v i p",31},
+    {"join my squad",RADIO_JOIN}, {"join the squad",RADIO_JOIN},
+    {"join squad",RADIO_JOIN}, {"you are in my squad",RADIO_JOIN},
+    {"leave my squad",RADIO_LEAVE}, {"leave the squad",RADIO_LEAVE},
+    {"leave squad",RADIO_LEAVE}, {"you are dismissed",RADIO_LEAVE},
+    {"are you in my squad",RADIO_MEMBER}, {"squad status",RADIO_MEMBER},
+    {"spread out",RADIO_SPREAD}, {"fan out",RADIO_SPREAD},
+    {"take defensive positions",RADIO_DEFEND}, {"defend this position",RADIO_DEFEND},
+    {"defend my position",RADIO_DEFEND}, {"defend this spot",RADIO_DEFEND},
+    {"disband",RADIO_DISBAND}, {"dismissed",RADIO_DISBAND},
+    {"engage",24}, {"engage the enemy",24}, {"assemble",4},
     {NULL,0}
 };
 
 static int radio_grammar(char *out, size_t size, const unsigned char *allowed)
 {
-    int i,n=snprintf(out,size,"[\"[unk]\",\"hey\"");
+    int i,n=snprintf(out,size,"[\"[unk]\",\"hey\",\"squad\"");
     for(i=0;i<127;i++) if(allowed[i]) {
         const char *p=radio_names[i];
         while(*p) {
@@ -351,15 +362,22 @@ static int radio_parse(const char *text,const unsigned char *allowed)
     int i,j;
     if(!strncmp(text,"hey ",4)) text+=4;
     if(strstr(text,"[unk]")) return 0;
+    if(!strncmp(text,"squad ",6)) {
+        for(j=0;radio_phrases[j].phrase;j++)
+            if(radio_group_command(radio_phrases[j].intent) &&
+               !strcmp(text+6,radio_phrases[j].phrase))
+                return (RADIO_GROUP_SLOT+1)*RADIO_STRIDE+radio_phrases[j].intent;
+        return 0;
+    }
     for(i=0;i<127;i++) if(allowed[i]) {
         const char *p=radio_names[i];
         while(*p) {
             size_t n=strcspn(p,"|");
             if(!strncmp(p,text,n)) {
-                if(!text[n]) return (i+1)*32;
+                if(!text[n]) return (i+1)*RADIO_STRIDE;
                 if(text[n]==' ') for(j=0;radio_phrases[j].phrase;j++)
-                    if(!strcmp(text+n+1,radio_phrases[j].phrase))
-                        return (i+1)*32+radio_phrases[j].intent;
+                    if(radio_phrases[j].intent<=RADIO_MEMBER && !strcmp(text+n+1,radio_phrases[j].phrase))
+                        return (i+1)*RADIO_STRIDE+radio_phrases[j].intent;
             }
             p+=n;
             if(*p) p++;

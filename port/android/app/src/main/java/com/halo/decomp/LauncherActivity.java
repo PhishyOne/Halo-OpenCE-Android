@@ -1380,7 +1380,9 @@ public class LauncherActivity extends Activity {
         botRadio.addView(hudSection("BOT RADIO"));
         addDisplayCheck(setupChecks(botRadio), "Listen for bot names when hosting",
             new File(dataRoot, "bot_radio.enabled"), false);
-        botRadio.addView(lanText("Team games only. Tell your group first. The host processes team voice offline, without saving audio. Use PTT or Open Mic. Try “Jenkins, get on the gun”, “flank left”, “hold fire”, “watch my six” or “go there” while aiming at the ground. Wait for each reply. Call “Jenkins, follow me”, then “Johnson, follow me”. Both can follow together. Say “Jenkins, as you were” to dismiss just Jenkins. Applies next launch.", 11));
+        botRadio.addView(lanText("Team games only. Tell your group first. The host processes team voice offline without saving audio. Use PTT or Open Mic. Wait for each reply. Applies next launch.", 11));
+        botRadio.addView(lanText("To pick your squad, say “Jenkins, join my squad” and repeat with another name. Only members act on “Squad, form up”, “Squad, spread out”, “Squad, load up”, “Squad, defend this position” or “Squad, engage”. One member answers.", 11));
+        botRadio.addView(lanText("Use “Jenkins, get on the gun” for an individual order. “Jenkins, leave my squad” removes one member. “Squad, disband” releases them all.", 11));
 
         Button recordingStatusButton = new Button(this);
         recordingStatusButton.setText("RECORDING STATUS");

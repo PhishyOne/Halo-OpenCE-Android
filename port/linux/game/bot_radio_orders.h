@@ -1,4 +1,5 @@
 /* Host-side orders are bound to one life of both players. */
+#include "radio_codes.h"
 enum { RADIO_FOLLOW=4 };
 
 static boolean radio_order_active(struct bots_bot const *bot,long now)
@@ -53,12 +54,15 @@ static boolean radio_duty_allows(long index,struct player_datum *p,short order)
         (!bots_carries_objective(p,index) || (order==5 && vip_player_is_vip(index)));
 }
 
-boolean bots_radio_order(long slot,long player_index,long caller,short order)
+#include "bot_radio_squad.h"
+
+static boolean radio_issue(long slot,long player_index,long caller,short order,long ordinal)
 {
     struct bots_bot *bot;
     struct player_datum *player,*leader;
     long now=game_time_get(),parent;
-    if (slot<0 || slot>=BOTS_MAXIMUM || order<RADIO_FOLLOW || order>RADIO_VIP) return FALSE;
+    if (slot<0 || slot>=BOTS_MAXIMUM || order<RADIO_FOLLOW ||
+        (order>RADIO_VIP && order!=RADIO_SPREAD && order!=RADIO_DEFEND)) return FALSE;
     bot=&bots_globals.bots[slot];
     if (bot->player_index!=player_index || bot->unit_index==NONE) return FALSE;
     player=player_get(player_index);
@@ -66,6 +70,9 @@ boolean bots_radio_order(long slot,long player_index,long caller,short order)
     if (!leader || !player || player->unit_index!=bot->unit_index ||
         leader->unit_index==NONE || player->team_index!=leader->team_index ||
         (radio_busy(bot,now) && bot->radio_caller!=caller)) return FALSE;
+    radio_squad_refresh(bot,player);
+    if (bot->squad_member && bot->squad_leader!=caller) return FALSE;
+    if (ordinal>=0 && !bots_radio_member(slot,player_index,caller)) return FALSE;
     if (order==6) {
         if (!radio_busy(bot,now)) return FALSE;
         radio_reset(bot);
@@ -73,6 +80,8 @@ boolean bots_radio_order(long slot,long player_index,long caller,short order)
     }
     if (!radio_duty_allows(player_index,player,order)) return FALSE;
     parent=object_get(player->unit_index)->object.parent_object_index;
+    /* Do not move seated crew around when the rest of the squad loads up. */
+    if (ordinal>=0 && order==RADIO_BOARD && parent!=NONE) return FALSE;
     if (order>=RADIO_LOW && order<=RADIO_RELOAD) {
         if (parent!=NONE && order!=RADIO_FIRE && order!=RADIO_SILENT) return FALSE;
         if (order==RADIO_RELOAD && bots_current_weapon(unit_get(bot->unit_index))==NONE) return FALSE;
@@ -85,7 +94,9 @@ boolean bots_radio_order(long slot,long player_index,long caller,short order)
         bot->radio_life=leader->unit_index;
         return TRUE;
     }
-    if (order>=RADIO_LEFT) {
+    if (order==RADIO_SPREAD || order==RADIO_DEFEND) {
+        if (ordinal<0 || parent!=NONE || !radio_sector(bot,leader,order,ordinal)) return FALSE;
+    } else if (order>=RADIO_LEFT) {
         if (parent!=NONE || !radio_field_goal(bot,leader,order)) return FALSE;
     } else if (order>=RADIO_BOARD && order<=RADIO_ROLL) {
         if (!radio_pick_crew(bot,leader,order)) return FALSE;
@@ -100,9 +111,21 @@ boolean bots_radio_order(long slot,long player_index,long caller,short order)
     bot->radio_order=order;
     bot->radio_caller=caller;
     bot->radio_life=leader->unit_index;
-    bot->radio_until=order==RADIO_FOLLOW ? 0 : now+TICKS_PER_SECOND*(order==5 ? 8 : order==RADIO_STOP ? 30 :
+    bot->radio_until=order==RADIO_FOLLOW ? 0 : now+TICKS_PER_SECOND*(order==5 ? 8 : (order==RADIO_STOP || order==RADIO_DEFEND) ? 30 :
         order>=RADIO_BOARD && order<=RADIO_DRIVE ? 20 : 15);
     return TRUE;
+}
+
+boolean bots_radio_order(long slot,long index,long caller,short order)
+{
+    return radio_issue(slot,index,caller,order,-1);
+}
+
+boolean bots_radio_group_order(long slot,long index,long caller,short order,long ordinal)
+{
+    if (ordinal<0 || ordinal>=BOTS_MAXIMUM || !radio_group_command(order) ||
+        !bots_radio_member(slot,index,caller)) return FALSE;
+    return radio_issue(slot,index,caller,order,ordinal);
 }
 
 /* Return 1 to wait, 2 for a moving path, 0 to resume normal AI. */

@@ -1,6 +1,7 @@
 /* Included by network_voice.c on the Android host. Use the ordinary voice
  * downlink and mixer for each answer. No new packet or guest-side command. */
 #include "bots.h"
+#include "radio_codes.h"
 #include "vip.h"
 #include "../../third_party/opus/include/opus.h"
 extern int host_android_radio(int op, int value, void *buffer, const unsigned char *roster);
@@ -168,13 +169,69 @@ static boolean radio_current(long machine,long *bot_index)
         !voice_machine_muted_for_everyone(radio.machine) && radio_route(p,b);
 }
 
+static void radio_reply(int slot,int clip,unsigned long now)
+{
+    radio.speaker_unit=radio.lives[slot];
+    radio.length=host_android_radio(3,clip,radio.clip,NULL);
+    radio.speaker=bots_first_machine()+slot;
+    radio.offset=0;
+    radio.next=now;
+    radio.cooldown=now+1400;
+}
+
+static int radio_squad_line(int request)
+{
+    switch (request) {
+    case 1: return RADIO_LINE_CHECK;
+    case 4: return RADIO_LINE_FORM;
+    case 7: return RADIO_LINE_BOARD;
+    case RADIO_SPREAD: return RADIO_LINE_SPREAD;
+    case RADIO_DEFEND: return RADIO_LINE_DEFEND;
+    case RADIO_DISBAND: return RADIO_LINE_DISBAND;
+    default: return request<7 ? request+8 : request+11;
+    }
+}
+
+/* Revalidate every addressee against the roster when speech began. Pick
+ * one responder after dispatch. Do not enqueue a reply per participant. */
+static void radio_squad_answer(int request,unsigned long now)
+{
+    int slot,first=-1,speaker=-1,members=0,accepted=0,phrase;
+    long index,machine;
+    if (!radio_group_command(request)) return;
+    for (slot=0;slot<BOTS_MAXIMUM;slot++) {
+        machine=bots_first_machine()+slot;
+        if (!radio.roster[slot] || !voice_machine_valid(machine)) continue;
+        if (!voice_machine_player(machine,&index) ||
+            !bots_radio_member(slot,index,radio.caller)) continue;
+        radio.speaker_unit=radio.lives[slot];
+        if (!radio_current(machine,&index) || voice_machine_muted_for_everyone(machine)) continue;
+        if (first<0) first=slot;
+        if (request==1 || request==RADIO_DISBAND ||
+            bots_radio_group_order(slot,index,radio.caller,(short)request,members)) {
+            if (speaker<0) speaker=slot;
+            accepted++;
+        }
+        members++;
+    }
+    if (first<0) return;
+    if (request==RADIO_DISBAND) bots_radio_disband(radio.caller);
+    if (speaker<0) speaker=first;
+    phrase=!accepted ? 15 : accepted<members ? RADIO_LINE_PARTIAL : radio_squad_line(request);
+    radio_reply(speaker,127+phrase*6+speaker%6,now);
+}
+
 static void radio_answer(int response,unsigned long now)
 {
-    int slot=response/32-1, request=response%32, clip, phrase=0;
+    int slot=response/RADIO_STRIDE-1, request=response%RADIO_STRIDE, clip, phrase=0;
     long index,machine=bots_first_machine()+slot;
     real_point3d a,b;
     real distance;
-    if (slot<0 || slot>=BOTS_MAXIMUM || !voice_machine_valid(machine) || !radio.roster[slot]) return;
+    if (slot==RADIO_GROUP_SLOT) {
+        radio_squad_answer(request,now);
+        return;
+    }
+    if (request>RADIO_MEMBER || slot<0 || slot>=BOTS_MAXIMUM || !voice_machine_valid(machine) || !radio.roster[slot]) return;
     radio.speaker_unit=radio.lives[slot];
     if (!radio_current(machine,&index) || voice_machine_muted_for_everyone(machine)) return;
     if (request==1) phrase=(int)((now/100)%4);
@@ -188,13 +245,11 @@ static void radio_answer(int response,unsigned long now)
         distance=distance3d(&a,&b);
         phrase=b.z>a.z+2?7:b.z<a.z-2?8:distance<3?4:distance<12?5:6;
     }
-    if (request>=4) phrase=bots_radio_order(slot,index,radio.caller,(short)request)? (request<7 ? request+8 : request+11) : 15;
+    if (request>=RADIO_JOIN)
+        phrase=bots_radio_assignment(slot,index,radio.caller,(short)request);
+    else if (request>=4) phrase=bots_radio_order(slot,index,radio.caller,(short)request)? (request<7 ? request+8 : request+11) : 15;
     clip=request==0 ? slot : 127+phrase*6+slot%6;
-    radio.length=host_android_radio(3,clip,radio.clip,NULL);
-    radio.speaker=machine;
-    radio.offset=0;
-    radio.next=now;
-    radio.cooldown=now+1400;
+    radio_reply(slot,clip,now);
 }
 
 static void radio_update(unsigned long now)

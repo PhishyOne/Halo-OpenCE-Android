@@ -9,7 +9,7 @@
 #include "radio_words.h"
 
 #define MAX_SAMPLES 64000
-#define CLIPS (127+43*6)
+#define CLIPS (127+RADIO_LINE_COUNT*6)
 static const unsigned char *line[CLIPS];
 static int line_size[CLIPS];
 static atomic_int requested, foreground, ready;
@@ -91,7 +91,7 @@ static int radio_result(const char *json,const unsigned char *roster)
     p=json;
     while((p=strstr(p,"\"conf\""))!=NULL) {
         if(!(p=strchr(p,':')) || sscanf(++p,"%lf",&confidence)!=1) return 0;
-        if(!(confidence>=(code%32>=4 ? .78 : .50))) return 0;
+        if(!(confidence>=(code%RADIO_STRIDE>=4 ? .78 : .50))) return 0;
         words++;
     }
     return words ? code : 0;

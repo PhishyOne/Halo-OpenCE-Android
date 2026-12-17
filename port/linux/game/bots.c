@@ -287,6 +287,8 @@ struct bots_bot_combat
 struct bots_bot
 {
 #ifdef HALO_ARM64_GUEST
+    boolean squad_member;
+    long squad_leader,squad_team;
     short radio_order;
     long radio_caller, radio_life, radio_until, radio_vehicle;
     short radio_seat;
@@ -4206,6 +4208,9 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	csmemset(&tick, 0, sizeof(tick));
 	tick.skill = &bots_skills[bots_globals.skill];
 	tick.player = player_get(bot->player_index);
+#ifdef HALO_ARM64_GUEST
+    radio_squad_refresh(bot,tick.player);
+#endif
 	tick.now = game_time_get();
 	tick.throttle_scale = 1.0f;
 	tick.action = action;

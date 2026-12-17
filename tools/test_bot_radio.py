@@ -37,7 +37,7 @@ class BotRadioTests(unittest.TestCase):
 #include "port/android/host/host_radio.c"
 #include <assert.h>
 int main(void) {
-    unsigned char all[127],copy[4096],bank[640000];
+    unsigned char all[127],copy[4096],bank[750000];
     int i,n;
     char phrase[120],grammar[12288];
     FILE *f=fopen("port/android/app/src/main/assets/bot_radio.opuspack","rb");
@@ -56,15 +56,18 @@ int main(void) {
         char words[90],*p;
         strcpy(words,radio_names[i]);
         for(p=strtok(words,"|");p;p=strtok(NULL,"|")){
-            assert(radio_parse(p,all)==(i+1)*32);
+            assert(radio_parse(p,all)==(i+1)*RADIO_STRIDE);
             snprintf(phrase,sizeof(phrase),"%s follow me",p);
-            assert(radio_parse(phrase,all)==(i+1)*32+4);
+            assert(radio_parse(phrase,all)==(i+1)*RADIO_STRIDE+4);
             all[i]=0;assert(!radio_parse(phrase,all));all[i]=1;
         }
     }
     for(i=0;radio_phrases[i].phrase;i++){
         snprintf(phrase,sizeof(phrase),"jenkins %s",radio_phrases[i].phrase);
-        assert(radio_parse(phrase,all)==64+radio_phrases[i].intent);
+        int request=radio_phrases[i].intent;
+        assert(radio_parse(phrase,all)==(request<=RADIO_MEMBER?2*RADIO_STRIDE+request:0));
+        snprintf(phrase,sizeof(phrase),"squad %s",radio_phrases[i].phrase);
+        assert(radio_parse(phrase,all)==(radio_group_command(request)?128*RADIO_STRIDE+request:0));
     }
     assert(!radio_parse("jenkins do not get out",all));
     assert(!radio_parse("jenkins johnson",all));
@@ -72,10 +75,10 @@ int main(void) {
     assert(!radio_parse("i think johnson",all));
     assert(!radio_parse("follow me",all));
     assert(!radio_parse("jenkins do not follow me",all));
-    assert(radio_parse("hey jenkins hold here",all)==69);
-    assert(radio_parse("jenkins as you were",all)==70);
+    assert(radio_parse("hey jenkins hold here",all)==2*RADIO_STRIDE+5);
+    assert(radio_parse("jenkins as you were",all)==2*RADIO_STRIDE+6);
     assert(!radio_result("{\"conf\":0.6,\"text\":\"jenkins follow me\"}",all));
-    assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==64);
+    assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==2*RADIO_STRIDE);
     assert(host_android_radio(1,4,copy,all));
     assert(!host_android_radio(1,4,copy,all));
     host_android_radio(2,0,NULL,NULL);
@@ -112,6 +115,7 @@ struct bots_bot {
     int escape_until_tick,climb_start_tick,path_tick,path_short,item_index;
     real climb_best_distance,escape_direction;
     long goal_surface_index,goal_tick,path_failures,climb_until_tick;
+    int squad_member;long squad_leader,squad_team;
     long quiet_until,low_until,target_seen_tick,target_player_index;
     int reload_requested;
     real radio_yaw,yaw,pitch;
@@ -158,6 +162,7 @@ struct data_iterator {int datum_index;};
 struct {struct bots_bot bots[127];} bots_globals;
 int carrier,vip,evade,bomb;
 #define player_get(i) (&players[i])
+#define player_try_and_get(i) ((i)>=0 && (i)<3 ? &players[i] : NULL)
 #define object_get(i) (&objects[i])
 static long clock_tick=100;
 #define game_time_get() clock_tick
@@ -203,14 +208,26 @@ struct collision_result {real_point3d point;struct {real_vector3d n;} plane;};
 #include "port/linux/game/bot_radio_orders.h"
 '''
 
+    def test_squad_dispatch(self):
+        voice = (ROOT / 'port/linux/game/bot_radio.h').read_text()
+        dispatch = voice[voice.index('static boolean radio_current('):voice.index('static void radio_update(')]
+        test = (ROOT / 'tools/radio_squad_test.c').read_text()
+        fixture = self.order_fixture().replace('players[3]', 'players[130]').replace('objects[4]', 'objects[130]')
+        fixture = fixture.replace('(i)<3 ?', '(i)<130 ?').replace('datum_index<3?', 'datum_index<130?')
+        fixture = fixture.replace('#define radio_reserved(b,t,s) reserved', '')
+        fixture = fixture.replace('#include "port/linux/game/bot_radio_vehicle.h"',
+                                  self.bot_function('static boolean radio_reserved(') +
+                                  '\n#include "port/linux/game/bot_radio_vehicle.h"')
+        probe(fixture + test.replace('/* DISPATCH */', dispatch))
+
     def test_two_named_followers(self):
         probe(self.order_fixture() + r'''
 #include "port/android/host/radio_words.h"
 static void call(const char *line) {
     unsigned char roster[127]={1,1};
-    int code=radio_parse(line,roster),slot=code/32-1;
+    int code=radio_parse(line,roster),slot=code/RADIO_STRIDE-1;
     assert(slot==0 || slot==1);
-    assert(bots_radio_order(slot,slot,2,code%32));
+    assert(bots_radio_order(slot,slot,2,code%RADIO_STRIDE));
 }
 int main(void){
     struct bots_bot *johnson=bots_globals.bots,*jenkins=johnson+1;
@@ -334,9 +351,9 @@ int main(void){
 ''' + movement + r'''
 static void call(const char *line) {
     unsigned char roster[127]={1,1};
-    int code=radio_parse(line,roster),slot=code/32-1;
+    int code=radio_parse(line,roster),slot=code/RADIO_STRIDE-1;
     assert(slot==0 || slot==1);
-    assert(bots_radio_order(slot,slot,2,code%32));
+    assert(bots_radio_order(slot,slot,2,code%RADIO_STRIDE));
 }
 static void scenario(int reverse,int delay,int gap) {
     int i,j;
