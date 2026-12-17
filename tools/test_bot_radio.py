@@ -145,3 +145,76 @@ int main(void){
     return 0;
 }
 ''')
+
+    def test_open_mic_speech_gate(self):
+        # Exercise the same filter and frame size as Android. Speech comes
+        # from the first spoken name in the shipped bank, no user recording.
+        lib = ROOT / "port/third_party/rnnoise"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp)/"mic"
+            subprocess.run([os.environ.get("CC", "cc"), "-O2", "-std=gnu11",
+                            "-I", str(lib/"include"), "port/android/host/host_speech.c",
+                            *sorted((lib/"src").glob("*.c")), "-x", "c", "-",
+                            "-lm", "-ldl", "-o", exe], cwd=ROOT, check=True, text=True, input=r'''
+#include <assert.h>
+#include <dlfcn.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdint.h>
+extern int host_android_speech(float *);
+static unsigned seed=4137;
+static float noise(void) {
+    seed=1664525*seed+1013904223;
+    return (seed>>8)/8388608.f-1;
+}
+int main(void) {
+    float x[960];
+    for(int i=0;i<5;i++) {
+        for(int n=0;n<500;n++) {
+            for(int j=0;j<960;j++) {
+                int k=n*960+j;
+                switch(i) {
+                case 0: x[j]=0; break;
+                case 1: x[j]=.06f*noise(); break;
+                case 2: x[j]=.03f*sinf(k*.0078539816f)+.01f*sinf(k*.015707963f)+.012f*noise(); break;
+                case 3: x[j]=k%8000==0?.65f:0; break;
+                default: x[j]=.06f*sinf(k*.057595865f); break;
+                }
+            }
+            assert(!host_android_speech(x));
+        }
+        host_android_speech(NULL);
+    }
+    void *lib=dlopen("libopus.so.0",RTLD_NOW);
+    if(!lib) return 77;
+    void *(*create)(int,int,int *)=dlsym(lib,"opus_decoder_create");
+    int (*decode)(void *,const unsigned char *,int,float *,int,int)=dlsym(lib,"opus_decode_float");
+    void (*destroy)(void *)=dlsym(lib,"opus_decoder_destroy");
+    assert(create && decode && destroy);
+    void *decoder=create(48000,1,NULL);
+    FILE *f=fopen("port/android/app/src/main/assets/bot_radio.opuspack","rb");
+    assert(f && decoder && !fseek(f,4,SEEK_SET));
+    int n,sent=0;
+    while((n=fgetc(f))>0) {
+        unsigned char packet[255];
+        assert(fread(packet,1,n,f)==(size_t)n);
+        assert(decode(decoder,packet,n,x,960,0)==960);
+        sent+=host_android_speech(x);
+    }
+    assert(n==0 && sent>=5);
+    for(int i=0;i<50;i++) {
+        float silence[960]={0};
+        int active=host_android_speech(silence);
+        if(i>=35) assert(!active);
+    }
+    host_android_speech(NULL);
+    destroy(decoder);
+    fclose(f);
+    dlclose(lib);
+    return 0;
+}
+''')
+            run = subprocess.run([exe], cwd=ROOT, timeout=15)
+            if run.returncode == 77:
+                self.skipTest("noise checks passed, install libopus.so.0 to check speech")
+            run.check_returncode()

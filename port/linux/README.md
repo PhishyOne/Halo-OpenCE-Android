@@ -1130,8 +1130,8 @@ host mutes: a player's `/mute` is not sent.
 Network games have voice chat, on the local network and on the internet.
 Hold V (`controls.push_to_talk`, Settings > Controls Setup) to talk, or set
 VOICE CHAT in Settings > Audio to OPEN MIC. VOICE VOLUME sets the volume of
-the other players. On Android, set VOICE CHAT to OPEN MIC to talk: the game
-then asks for the microphone.
+the other players. On Android, hold PTT or select OPEN MIC for automatic
+speech detection. See [Android voice chat and bot radio](../../docs/v120-bot-radio.md).
 
 OUTPUT DEVICE and INPUT DEVICE in Settings > Audio select the speakers and
 the microphone (SYSTEM DEFAULT, the default, follows the system). The list
