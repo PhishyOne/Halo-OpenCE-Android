@@ -1,5 +1,8 @@
 # Android
 
+See [Squad radio](../../docs/v124-squads.md) to handpick bots and give
+orders with one reply per squad on Android v124.
+
 See [Android voice chat and bot radio](../../docs/v120-bot-radio.md) for
 Open Mic and incoming voice volume. See [Field radio](../../docs/v122-radio.md)
 for the full command list and Chimera Playtest 5.
