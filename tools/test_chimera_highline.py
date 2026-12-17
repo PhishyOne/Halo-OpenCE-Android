@@ -52,3 +52,17 @@ def test_crew_clearance_and_amber_crest():
     for y in Y:
         if y <= 46:
             assert grade(lo,y) == (4.25,0,0)
+
+
+def test_quarry_split_is_decided_once():
+    from chimera_highline import single_gate_split
+    # Equivalent planes with distinct ids. Each side originally touches
+    # solid at exactly the split, including one reversed normal.
+    tree=AirTree.__new__(AirTree)
+    plane=np.array([0.,1.,0.,34.])
+    tree.planes=[plane,plane.copy(),-plane,np.array([0.,0.,1.,2.])]
+    tree.nodes=[[0,1,2],[1,-2,-1],[2,3,-1],[3,-1,-3]]
+    before=[tree.point([0,y,z]) for y in (33,35) for z in (1,3)]
+    single_gate_split(tree,0)
+    assert tree.nodes==[[0,-2,1],[3,-1,-3]]
+    assert before==[tree.point([0,y,z]) for y in (33,35) for z in (1,3)]

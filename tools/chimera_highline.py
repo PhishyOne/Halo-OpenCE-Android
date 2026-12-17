@@ -54,6 +54,40 @@ def grade(x,y):
     return z+BLOCKS.get((x,y),0),0,0
 
 
+def single_gate_split(tree, boundary):
+    """Remove repeated tests of the quarry's entrance plane after carving.
+
+    The vector traversal includes the split point in both child intervals.
+    Testing it again at the end cap can visit a zero-length solid leaf on
+    the far side. The lookup then treats the lintel as a full-height wall.
+    Discard only decisions already made by the ancestor on the same plane.
+    """
+    old = tree.nodes
+    nodes = []
+    plane = np.asarray(tree.planes[boundary], dtype=np.float32)
+
+    def visit(index, side=None):
+        if index < 0:
+            return index
+        k, back, front = old[index]
+        candidate = np.asarray(tree.planes[k], dtype=np.float32)
+        same = np.array_equal(candidate, plane)
+        reversed_plane = np.array_equal(candidate, -plane)
+        if same or reversed_plane:
+            if side is not None:
+                return visit(front if side == same else back, side)
+            below, above = reversed_plane, same
+        else:
+            below = above = side
+        out = len(nodes)
+        nodes.append(None)
+        nodes[out] = [k, visit(back, below), visit(front, above)]
+        return out
+
+    visit(0)
+    tree.nodes = nodes
+
+
 def carve(c):
     t,old=extract(c)
     A=axes(t)
@@ -74,6 +108,10 @@ def carve(c):
     walls=district(t,A,X,Y,SKY,grade,doors,2)
     for bore in bores:
         t.carve(bore)
+    boundary = t.nodes[t.nodes[0][2]][0]
+    if not np.allclose(t.planes[boundary], np.r_[A[1],Y[0]]):
+        raise ValueError("Quarry split moved")
+    single_gate_split(t, boundary)
     print('Carved',len(cuts),len(walls),t.check(),flush=True)
     polys=subtract_boxes(old,bores)+cuts+walls
     polys=limit_collision_edges(split_t_junctions(polys))

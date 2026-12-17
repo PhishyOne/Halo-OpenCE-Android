@@ -21,7 +21,7 @@ def preview():
 
     text(40,50,'CHIMERA',47,weight=900)
     text(725,38,'HIGHLINE',25,ice,'rm',900)
-    text(725,66,'OPEN QUARRY   /   04',15,accent,'rm')
+    text(725,66,'OPEN QUARRY   /   05',15,accent,'rm')
     d.line((42,89,726,89),'#28516b',2)
     for x,u in zip(X,X[1:]):
         for y,v in zip(Y,Y[1:]):
