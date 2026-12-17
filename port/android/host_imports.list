@@ -35,6 +35,7 @@ host_sdl_show_toast
 host_android_announce_killstreak
 host_android_announce_bomb
 host_android_radio
+host_android_speech
 host_sdl_open_url
 host_sdl_show_simple_message_box
 host_sdl_show_message_box

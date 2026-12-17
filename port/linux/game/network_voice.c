@@ -210,7 +210,9 @@ static word voice_sequence;
 static unsigned long voice_hello_at;
 static unsigned long voice_talked_at;
 static boolean voice_talked;
+#ifndef HALO_ARM64_GUEST
 static unsigned long voice_open_mic_until;
+#endif
 static boolean voice_microphone_wanted;
 static boolean voice_session;
 
@@ -615,6 +617,7 @@ static short voice_host_talkers(
 #ifdef HALO_ARM64_GUEST
 static void voice_host_relay(long speaker_machine,word sequence,byte const *packet,long length);
 #include "bot_radio.h"
+extern int host_android_speech(float *frame);
 #endif
 
 /* (the host) a frame of a machine (its own, or a client's), checked, and
@@ -904,6 +907,9 @@ static void voice_end_session(
 	if (!voice_session)
 		return;
 	voice_session = FALSE;
+#ifdef HALO_ARM64_GUEST
+    host_android_speech(NULL);
+#endif
 	voice_microphone_wanted = FALSE;
 	voice_audio_microphone(FALSE);
 	voice_audio_forget_all();
@@ -954,8 +960,11 @@ void network_voice_update(
 			voice_muted[index] = FALSE;
 	}
 	if (!voice_settings_heard)
-	{
-		voice_audio_microphone(FALSE);
+    {
+#ifdef HALO_ARM64_GUEST
+        host_android_speech(NULL);
+#endif
+        voice_audio_microphone(FALSE);
 		voice_microphone_wanted = FALSE;
 		voice_audio_ptt(FALSE);
 		return;
@@ -976,6 +985,9 @@ void network_voice_update(
 	voice_microphone_wanted = voice_may_talk() && (open_mic || held);
 	{
 		boolean ready = voice_audio_microphone(voice_microphone_wanted);
+#ifdef HALO_ARM64_GUEST
+        if (!open_mic || !voice_microphone_wanted || !ready) host_android_speech(NULL);
+#endif
 		voice_audio_ptt(held && voice_microphone_wanted && ready);
 	}
 	while (voice_microphone_wanted && voice_audio_read_frame(frame))
@@ -986,9 +998,13 @@ void network_voice_update(
 
 		if (open_mic)
 		{
-			if (voice_audio_level(frame) >= VOICE_OPEN_MIC_LEVEL)
+#ifdef HALO_ARM64_GUEST
+            talk = host_android_speech(frame) != 0;
+#else
+            if (voice_audio_level(frame) >= VOICE_OPEN_MIC_LEVEL)
 				voice_open_mic_until = now + VOICE_OPEN_MIC_HOLD_MS;
 			talk = (long)(voice_open_mic_until - now) > 0;
+#endif
 		}
 		if (!talk || !voice_may_talk())
 			continue;

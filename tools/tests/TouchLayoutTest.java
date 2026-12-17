@@ -175,11 +175,13 @@ public final class TouchLayoutTest {
             migrated.bounds(1200, 540);
             check(migrated.size() == 66 && migrated.type(65) == 4,
                   "A full old layout must retain every duplicate when mic controls are inserted");
-            check(migrated.type(18) == 18 && migrated.type(19) == 19 && migrated.shown(18) && migrated.shown(19),
-                  "Old layouts get both new mic originals");
+            check(migrated.type(18) == 18 && migrated.type(19) == 19 && migrated.shown(18) && !migrated.shown(19),
+                  "Old layouts retain PTT and retire the latch");
             check(migrated.x(20) == wide.x(20) && migrated.y(20) == wide.y(20),
                   "Migrating must preserve old duplicate positions");
         }
+        layout.setShown(TouchLayout.MIC_TOGGLE,true);
+        check(!layout.shown(19) && layout.duplicate(19)<0 && layout.add(19)<0, "Retired MIC cannot be restored");
         wide.setShown(TouchLayout.MIC_TOGGLE, false);
         check(!TouchLayout.importConfiguration(wide.exportConfiguration(1f)).layout.shown(TouchLayout.MIC_TOGGLE),
               "A deliberately hidden mic button stays hidden after reload");

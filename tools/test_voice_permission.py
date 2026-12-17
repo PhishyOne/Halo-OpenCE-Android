@@ -40,7 +40,7 @@ public class OverlayVoiceProbe {
  static class Kind {int bit,trigger;Kind(int b,int t,int g,String label,boolean face){bit=b;trigger=t;}}
  KINDS
  final TouchLayout layout=new TouchLayout();final TouchVoice voice=new TouchVoice();
- final Owners owners=new Owners();final Sparse<float[]> buttonTouches=new Sparse<>(),voiceTouches=new Sparse<>(),toolbarFingers=new Sparse<>();
+ final Owners owners=new Owners();final Sparse<float[]> buttonTouches=new Sparse<>(),toolbarFingers=new Sparse<>();
  final int[] axes=new int[6];final Gyro gyroAim=new Gyro();final Royale royale=new Royale();
  final HaloActivity activity=new HaloActivity();
  int dragPointer=-1,dragControl=-1,lookPointer=-1,mapFinger=-1,openDialogs,hitTarget=TouchLayout.PUSH_TO_TALK;
@@ -61,15 +61,15 @@ public class OverlayVoiceProbe {
   check(p.sentBits==TouchVoice.TALK_BIT&&p.sentFire==0,"PTT not wired independently of firing");
   p.fingerUp(1,0,0);p.publish();check(p.sentBits==0,"PTT up did not release");
   p.hitTarget=TouchLayout.MIC_TOGGLE;p.fingerDown(2,0,0);p.publish();check(p.sentBits==0,"toggle armed on down");
-  p.fingerUp(2,0,0);p.publish();check(p.sentBits==TouchVoice.TALK_BIT&&p.voice.latched(),"toggle did not latch");
+  p.fingerUp(2,0,0);p.publish();check(p.sentBits==0&&p.owners.size()==0,"retired slot armed voice");
   p.hitTarget=TouchLayout.PUSH_TO_TALK;p.fingerDown(3,0,0);
   p.hitTarget=TouchLayout.MIC_TOGGLE;p.fingerDown(4,0,0);p.fingerUp(4,0,0);p.publish();
-  check(p.sentBits!=0&&!p.voice.latched(),"toggle off cancelled another PTT finger");
+  check(p.sentBits!=0,"retired slot cancelled another PTT finger");
   p.fingerUp(3,0,0);p.publish();check(p.sentBits==0,"last PTT did not mute");
   p.fingerDown(5,0,0);p.fingerMoved(5,100,0);p.fingerUp(5,0,0);p.publish();
   check(p.sentBits==0,"drag out and back toggled voice");
-  p.fingerDown(6,0,0);p.fingerUp(6,0,0);p.publish();check(p.sentBits!=0,"second valid toggle failed");
-  p.reset();check(p.sentBits==0&&!p.voice.latched()&&p.owners.size()==0,"real lifecycle reset left voice active");
+  p.hitTarget=TouchLayout.PUSH_TO_TALK;p.fingerDown(6,0,0);p.publish();check(p.sentBits!=0,"second PTT failed");
+  p.reset();check(p.sentBits==0&&p.owners.size()==0,"real lifecycle reset left voice active");
   p.fingerUp(6,0,0);p.publish();check(p.sentBits==0,"stale release rearmed voice");
   p.hitTarget=4;p.fingerDown(7,0,0);p.publish();check(p.sentFire==32767&&p.sentBits==0,"normal Fire changed");
   p.editing=true;p.publish();check(p.sentBits==0&&p.sentFire==0,"editor sent game or mic input");

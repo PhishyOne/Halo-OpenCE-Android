@@ -6,27 +6,9 @@ import java.util.HashSet;
 final class TouchVoice {
     static final int TALK_BIT = 1 << 17;
     private final HashSet<Integer> holds = new HashSet<>();
-    private final HashSet<Integer> taps = new HashSet<>();
-    private boolean latched;
 
-    void down(int finger, boolean toggle) {
-        if (toggle) taps.add(finger);
-        else holds.add(finger);
-    }
-
-    void cancelTap(int finger) { taps.remove(finger); }
-
-    void up(int finger, boolean tap) {
-        holds.remove(finger);
-        if (taps.remove(finger) && tap) latched = !latched;
-    }
-
-    boolean latched() { return latched; }
-    int mask() { return latched || !holds.isEmpty() ? TALK_BIT : 0; }
-
-    void reset() {
-        holds.clear();
-        taps.clear();
-        latched = false;
-    }
+    void down(int finger) { holds.add(finger); }
+    void up(int finger) { holds.remove(finger); }
+    int mask() { return holds.isEmpty() ? 0 : TALK_BIT; }
+    void reset() { holds.clear(); }
 }

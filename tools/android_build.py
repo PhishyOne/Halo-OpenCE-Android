@@ -598,6 +598,13 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         obj = host_obj_dir / (source.name + ".o")
         n.build(outputs=obj, rule="android_host_cc", inputs=source, variables={"cflags": host_cflags})
         host_objects.append(obj)
+    # Open Mic filtering stays on the ARM64 host, separate from guest Opus.
+    rnnoise = Path("port/third_party/rnnoise")
+    for source in sorted((rnnoise / "src").glob("*.c")):
+        obj = host_obj_dir / ("rnnoise_" + source.name + ".o")
+        n.build(outputs=obj, rule="android_host_cc", inputs=source,
+                variables={"cflags": f"{host_cflags} -I{rnnoise}/include -fvisibility=hidden"})
+        host_objects.append(obj)
     # internet play's UPnP (posix_upnp.c, with port/third_party/miniupnpc),
     # as the other posix_*.c in the host
     miniupnpc_cflags = " ".join([host_cflags, f"-I{MINIUPNPC_DIR / 'include'}", f"-I{MINIUPNPC_DIR / 'src'}",

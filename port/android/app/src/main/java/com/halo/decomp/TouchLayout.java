@@ -19,6 +19,7 @@ final class TouchLayout {
     static final int LEFT = 16;
     static final int FIRE_LEFT = 17;
     static final int PUSH_TO_TALK = 18;
+    // Reserved in v5 saves so removing MIC never renumbers player copies.
     static final int MIC_TOGGLE = 19;
     static final int BASE_COUNT = 20;
     static final int MAX_CONTROLS = 66;
@@ -165,7 +166,7 @@ final class TouchLayout {
     }
 
     boolean shown(int control) {
-        return controls.get(control).shown;
+        return type(control) != MIC_TOGGLE && controls.get(control).shown;
     }
 
     void setShown(int control, boolean shown) {
@@ -189,7 +190,7 @@ final class TouchLayout {
 
     /** adds a copy of a control beside it; -1 if there may be no more (or it is the stick) */
     int duplicate(int source) {
-        if (size() >= MAX_CONTROLS || type(source) == LEFT)
+        if (size() >= MAX_CONTROLS || type(source) == LEFT || type(source) == MIC_TOGGLE)
             return -1;
         float offset = radius(source) * 2 + 12;
         Control added = new Control(type(source), x(source) + offset, y(source));
@@ -205,7 +206,7 @@ final class TouchLayout {
 
     /** shows a hidden control of this kind, or else adds a copy; -1 if neither can be */
     int add(int type) {
-        if (type < 0 || type >= BASE_COUNT)
+        if (type < 0 || type >= BASE_COUNT || type == MIC_TOGGLE)
             return -1;
         for (int i = 0; i < size(); i++) {
             if (type(i) == type && !shown(i)) {

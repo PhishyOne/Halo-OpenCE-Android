@@ -5,6 +5,13 @@
 #include "../../third_party/opus/include/opus.h"
 extern int host_android_radio(int op, int value, void *buffer, const unsigned char *roster);
 
+struct radio_channel {
+    OpusDecoder *decoder;
+    long machine,buffered,talking,floor;
+    unsigned long last;
+    short pre[1280];
+};
+
 static struct {
     boolean enabled, sending, pending, overflow;
     long caller, caller_unit, machine, team;
@@ -13,7 +20,7 @@ static struct {
     long used, quiet, offset, length;
     unsigned long last, submitted, next, human, cooldown;
     word sequence[VOICE_MACHINES];
-    OpusDecoder *decoder;
+    struct radio_channel stream[VOICE_MAXIMUM_TALKERS];
     short pcm[64000];
     byte clip[4096];
 } radio;
@@ -55,42 +62,94 @@ static boolean radio_begin(long machine, struct player_datum **players)
         }
     }
     if (!count) return FALSE;
-    if (!radio.decoder) radio.decoder=opus_decoder_create(16000,1,NULL);
-    else opus_decoder_ctl(radio.decoder,OPUS_RESET_STATE);
-    if (!radio.decoder) return FALSE;
     radio.machine=machine;
     radio.caller_unit=from->unit_index;
     radio.team=from->team_index;
     return TRUE;
 }
 
-/* Only accepted human frames enter this path. Do not splice overlapping
- * speakers into a sentence. Too-long turns are dropped rather than truncated. */
+/* One decoder per current talker. A latched MIC sends packets even in
+ * silence. Keep 80 ms of the onset, but do not reserve the floor for it. */
+static struct radio_channel *radio_stream(long machine,unsigned long now)
+{
+    struct radio_channel *idle=NULL;
+    int i;
+    for (i=0;i<VOICE_MAXIMUM_TALKERS;i++) {
+        struct radio_channel *c=&radio.stream[i];
+        if (c->decoder && c->machine==machine) {
+            if (now-c->last<500) return c;
+            idle=c;
+            break;
+        }
+        if (!idle && (!c->decoder || now-c->last>=500)) idle=c;
+    }
+    if (idle) {
+        if (!idle->decoder) idle->decoder=opus_decoder_create(16000,1,NULL);
+        else opus_decoder_ctl(idle->decoder,OPUS_RESET_STATE);
+        if (!idle->decoder) return NULL;
+        idle->machine=machine;
+        idle->buffered=idle->talking=0;
+        idle->floor=90;
+    }
+    return idle;
+}
+
 static void radio_input(long machine,struct player_datum **players,byte const *packet,
     long length,unsigned long now)
 {
+    struct radio_channel *c;
     short frame[320];
-    long i,peak=0;
-    if (!radio.enabled || radio.sending || radio_bot(machine)) return;
-    radio.human=now;
-    if (radio.length) radio.length=0;
-    if (radio.pending || (long)(radio.cooldown-now)>0 || voice_muted[machine]) return;
-    if (radio.used || radio.overflow) {
-        if (machine!=radio.machine) return;
-    } else if (!radio_begin(machine,players)) return;
-    radio.last=now;
-    if (opus_decode(radio.decoder,packet,(int)length,frame,320,0)!=320) {
-        radio.overflow=TRUE;
+    long i,level=0;
+    boolean speech,started;
+    if (!radio.enabled || radio.sending || voice_muted[machine] || radio_bot(machine)) return;
+    c=radio_stream(machine,now);
+    if (!c) return;
+    c->last=now;
+    if (opus_decode(c->decoder,packet,(int)length,frame,320,0)!=320) {
+        if (machine==radio.machine && radio.used) radio.overflow=TRUE;
+        c->buffered=c->talking=0;
         return;
     }
     for (i=0;i<320;i++) {
         long v=frame[i];
-        if (v<0) v=-v;
-        if (v>peak) peak=v;
+        level+=v<0?-v:v;
     }
-    if (peak>520) radio.quiet=0;
+    level/=320;
+    speech=level>135 && level>c->floor*2;
+    if (!speech) c->floor=(c->floor*15+level+8)/16;
+    if (!speech) c->talking=0;
+    else if (c->talking<3) c->talking++;
+    if (c->talking>=2) {
+        radio.human=now;
+        if (radio.length) radio.length=0;
+    }
+    if (radio.pending || radio.length || (radio.cooldown && (long)(radio.cooldown-now)>0)) {
+        c->buffered=0;
+        return;
+    }
+    started=radio.used || radio.overflow;
+    if (started && machine!=radio.machine) {
+        c->buffered=0;
+        return;
+    }
+    if (!started) {
+        if (c->buffered==1280) {
+            for (i=0;i<960;i++) c->pre[i]=c->pre[i+320];
+            c->buffered=960;
+        }
+        if (c->talking<2) {
+            csmemcpy(c->pre+c->buffered,frame,sizeof(frame));
+            c->buffered+=320;
+            return;
+        }
+        if (!radio_begin(machine,players)) { c->buffered=0;return; }
+        radio.used=c->buffered;
+        csmemcpy(radio.pcm,c->pre,c->buffered*sizeof(short));
+        c->buffered=0;
+    }
+    radio.last=now;
+    if (speech) radio.quiet=0;
     else radio.quiet++;
-    if (!radio.used && peak<140) return;
     if (radio.used+320>64000) radio.overflow=TRUE;
     if (!radio.overflow) {
         csmemcpy(radio.pcm+radio.used,frame,sizeof(frame));
@@ -144,13 +203,15 @@ static void radio_update(unsigned long now)
     long index;
     if (voice_host() && voice_network_game() && !voice_in_lobby() && game_engine &&
         game_engine_running() && game_engine_has_teams() && voice_settings_heard &&
-        voice_settings.mode!=_voice_mode_off && !config_boolean("network.online") &&
+        voice_settings.mode!=_voice_mode_off &&
+        (network_game_is_splitscreen_local() || !config_boolean("network.online")) &&
         (network_game_is_splitscreen_local()?bots_wanted_count():bots_system_link_wanted_count())>0)
         result=host_android_radio(0,0,NULL,NULL);
     if (result<0) {
         if (radio.enabled) {
             host_android_radio(2,0,NULL,NULL);
-            if (radio.decoder) opus_decoder_destroy(radio.decoder);
+            for (burst=0;burst<VOICE_MAXIMUM_TALKERS;burst++)
+                if (radio.stream[burst].decoder) opus_decoder_destroy(radio.stream[burst].decoder);
             csmemset(&radio,0,sizeof(radio));
         }
         return;
@@ -164,7 +225,7 @@ static void radio_update(unsigned long now)
         radio.pending=FALSE;
         if (result>1 && now-radio.human>=200) radio_answer(result,now);
     }
-    if ((radio.used || radio.overflow) && (now-radio.last>=240 || radio.quiet>=17)) {
+    if ((radio.used || radio.overflow) && (now-radio.last>=240 || radio.quiet>=20)) {
         if (!radio.overflow && radio.used>=2560 && host_android_radio(1,radio.used,radio.pcm,radio.roster)>0) {
             radio.pending=TRUE;
             radio.submitted=now;
@@ -182,5 +243,7 @@ static void radio_update(unsigned long now)
         radio.sending=FALSE;
         radio.offset+=size;
         radio.next+=20;
+        /* Never listen to the tail of our own reply via a hot speaker. */
+        if ((long)(radio.cooldown-now)<450) radio.cooldown=now+450;
     }
 }

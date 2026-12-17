@@ -194,7 +194,9 @@ SCREENS = {
             ("VOICE CHAT:", "audio.voice_chat",
              [("PUSH TO TALK", "push_to_talk"), ("OPEN MIC", "open_mic"), ("OFF", "off")],
              "Talk in network games: while PUSH TO TALK is held\n(Controls), whenever you speak, or never.", None),
-            ("VOICE VOLUME:", "audio.voice_volume", VOLUMES, "The other players' voices.", None),
+            ("VOICE VOLUME:", "audio.voice_volume",
+             [(str(step), f"{step/10:g}") for step in range(21)],
+             "Other players and bot radio. 10 is normal.\n20 doubles the playback level.", None),
         ],
     },
     "network_setup": {

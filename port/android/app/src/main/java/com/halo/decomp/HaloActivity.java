@@ -92,7 +92,7 @@ public class HaloActivity extends SDLActivity {
         if (touchControls != null) touchControls.reset();
         boolean allowed = grants.length > 0 &&
             grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
-        HaloNotice.makeText(this, allowed ? "Microphone ready. Hold PTT or tap MIC to talk." :
+        HaloNotice.makeText(this, allowed ? "Microphone ready. Hold PTT to talk." :
             "Microphone permission was not granted. Voice chat stays muted.", HaloNotice.LENGTH_LONG).show();
     }
 
