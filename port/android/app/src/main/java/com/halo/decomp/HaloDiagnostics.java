@@ -144,8 +144,8 @@ final class HaloDiagnostics {
         }
 
         report.append("\n## Original campaign-map guidance\n");
-        report.append("Use MAP REPAIR -> CHECK ALL CAMPAIGN MAPS for the verified ")
-            .append("ten-mission inventory. The deep scan is intentionally not ")
+        report.append("Use Tools -> CHECK MY MAPS for all ten campaign missions and ")
+            .append("thirteen multiplayer maps. The deep scan is intentionally not ")
             .append("run during this export. It checks compressed cache integrity ")
             .append("separately from saved profile checks.\n");
         report.append("\n## Beach Assault installed resource compatibility\n");
