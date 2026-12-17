@@ -16,23 +16,23 @@ SOURCE='9758ea5af3bac1649c13ca13b2ec15f84c26191a54a278b3d0afa9eac83fc95d'
 SKY=23.0
 # Local coordinates along the north rim. Each cut starts in the open and
 # meets the original terrain before the rock face, without a step.
-GATES=[(94.5,97.75,18.,2.85,6.,3.),(132.,134.75,20.,3.06,4.,3.),
-       (169.5,172.25,15.,1.02,2.,3.)]
-X=[89,92,94.5,97.75,101,106,110,114,119,122,126,129,132,134.75,137,
-   141,145,148,153,156,158,162,166,169.5,172.25,176,179]
+GATES=[(93.25,99.,17.,2.55,6.,4.5),(131.5,137.,17.,2.34,4.25,4.5),
+       (168.,173.75,13.,1.28,2.,4.5)]
+X=[89,92,93.25,99.,101,106,110,114,119,122,126,129,131.5,137,
+   141,145,148,153,156,158,162,166,168.,173.75,176,179]
 Y=[34,37,40,43,46,50,53,57,60,63,67]
 # Loading bays, switch houses and rock buttresses. Heights above local grade.
 BLOCKS={(92,40):2.2,(101,43):3,(106,37):1.6,(110,50):1.8,(119,40):3.1,
         (122,50):2.2,(126,43):1.4,(137,50):1.4,(141,43):2.2,(148,40):3.1,
-        (153,50):1.8,(156,37):1.6,(166,43):3,(172.25,53):2.2,
+        (153,50):1.8,(156,37):1.6,(166,43):3,(173.75,53):2.2,
         (114,57):3,(126,60):1.5,(141,57):1.5,(148,63):3,
         (89,53):5,(92,63):6,(110,63):5,(129,63):6,(156,63):5,(176,57):6,
         (89,34):4,(176,34):4,(114,34):2,(145,34):2}
 
 
 def grade(x,y):
-    if x==132 and y==34:
-        return 4.,0,2./3
+    if x==131.5 and y<43:
+        return 4.25,0,0
     if x>=166:
         z=2.
     elif x>=158:
@@ -49,8 +49,6 @@ def grade(x,y):
         if x>=148:
             return 4.25,.35,0
         z=4.25
-    elif 40<=y<43 and 132<=x<134.75:
-        return 6,0,-1.75/3
     else:
         z=6.
     return z+BLOCKS.get((x,y),0),0,0
@@ -195,10 +193,10 @@ def assemble(c,t,b,cut,w,arr):
 
 ROUTES={
     'red_pass':[(96,18,2.34),(96,20,2.83),(96,22,3.57),(96,34,6),(96,48,6)],
-    'amber_pass':[(133.375,18,2.07),(133.375,20,2.87),(133.375,21,3.127),
-                  (133.375,34,4),(133.375,37,6),(133.375,40,6),
+    'amber_pass':[(133.375,18,2.07),(133.375,20,2.677),(133.375,21,2.789),
+                  (133.375,34,4.25),(133.375,37,4.25),(133.375,40,4.25),
                   (133.375,43,4.25),(133.375,48,4.25)],
-    'blue_pass':[(171,15,.72),(171,17,.78),(171,19,1.22),(171,34,2),(171,48,2)],
+    'blue_pass':[(171,15,.72),(171,17,.78),(171,19,1.46),(171,34,2),(171,48,2)],
     'quarry':[(96,48,6),(114,48,6),(119,48,4.25),(148,48,4.25),
               (153,48,6),(158,48,6),(166,48,2),(171,48,2)],
     'ridge':[(96,48,6),(96,61,6),(101,61,6),(114,61,9.25),(120,61,9.25),
@@ -208,6 +206,7 @@ ROUTES={
 
 def verify(data):
     from chimera_check import check
+    from chimera_vehicle import check_vehicles
     c=Cache(data)
     if c.checksum()!=c.u32(100):
         raise ValueError('Bad cache checksum')
@@ -215,7 +214,9 @@ def verify(data):
     if n!=118 or any(struct.unpack_from('<hh',c.data,p+148*i+16)!=(8,0)
                      for i in range(114,118)):
         raise ValueError('Missing Highline hill')
-    return check(c,first_pickup=41,first_spawn=80,routes=ROUTES,objectives=range(114,118))
+    report=check(c,first_pickup=41,first_spawn=80,routes=ROUTES,objectives=range(114,118))
+    report["vehicle_clearance"]=check_vehicles(c)
+    return report
 
 
 def build(data):

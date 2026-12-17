@@ -1,7 +1,8 @@
 # Android
 
 See [Android voice chat and bot radio](../../docs/v120-bot-radio.md) for
-Open Mic, incoming voice volume and offline commands.
+Open Mic and incoming voice volume. See [Warthog radio](../../docs/v121-crew.md)
+for the v121 command list and Chimera Playtest 4.
 
 `ninja android` builds the game for 64-bit ARM Android (arm64-v8a).
 `ninja android_apk` makes an app from it:

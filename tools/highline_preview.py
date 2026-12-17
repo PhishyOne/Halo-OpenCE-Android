@@ -21,7 +21,7 @@ def preview():
 
     text(40,50,'CHIMERA',47,weight=900)
     text(725,38,'HIGHLINE',25,ice,'rm',900)
-    text(725,66,'OPEN QUARRY   /   03',15,accent,'rm')
+    text(725,66,'OPEN QUARRY   /   04',15,accent,'rm')
     d.line((42,89,726,89),'#28516b',2)
     for x,u in zip(X,X[1:]):
         for y,v in zip(Y,Y[1:]):
@@ -48,7 +48,7 @@ def preview():
     d.ellipse((x-20,y-20,x+20,y+20),outline=colors[1],width=3)
     text(x,y+1,'H',23,colors[1],'mm',900)
     text(384,101,'UPPER RIDGE',15,accent,'mm')
-    text(384,411,'THREE PASSES FROM THE CANYON',14,accent,'mm')
+    text(384,411,'WIDENED VEHICLE PASSES',14,accent,'mm')
     return out
 
 

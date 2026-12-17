@@ -41,3 +41,14 @@ def test_exits_have_matching_width_and_height():
         h,dx,dy=grade(lo,Y[0])
         assert (h,dx)==(z,0)
         assert abs(dy)<.7
+
+
+def test_crew_clearance_and_amber_crest():
+    # Original pass squeezed a drifting Warthog against the entrance.
+    for lo,hi,_,_,_,height in GATES:
+        assert hi-lo >= 5.5 and height >= 4.5
+    # The old crest at y=37 grounded the hull between the axles.
+    lo = GATES[1][0]
+    for y in Y:
+        if y <= 46:
+            assert grade(lo,y) == (4.25,0,0)
