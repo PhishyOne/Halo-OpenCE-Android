@@ -40,7 +40,7 @@ def check_render(c):
     return points
 
 
-def check(c, first_pickup=None):
+def check(c, first_pickup=None, *, first_spawn=None, routes=None, objectives=()):
     t,polys=extract(c)
     A=axes(t)
     col=c.bptr(c.u32(c.bsp+180))
@@ -109,11 +109,12 @@ def check(c, first_pickup=None):
         'surface':[(131,19.25,2.35),(131,18,1.85),(131,9,H),(131,7.75,H),
                    (143.75,7.75,H),(143.75,7.25,H),(143.75,2.5,L),(143.75,2.2,L),
                    (139.5,2.2,L),(139.5,4.5,L)]}
+    paths.update(routes or {})
     samples=0
     for name,route in paths.items():
         previous=None
         for p,q in zip(route,route[1:]):
-            if min(p[1],q[1])<18:
+            if name in (routes or {}) or min(p[1],q[1])<18:
                 for height in (.31,.57):
                     line_clear(np.add(p,[0,0,height]),np.add(q,[0,0,height]))
             for x,y,z in np.linspace(p,q,int(np.linalg.norm(np.subtract(q,p))/.075)+2):
@@ -124,11 +125,11 @@ def check(c, first_pickup=None):
                 anchors.setdefault(name,sid)
                 samples+=1
     n,start=c.block(c.scenario+0x354,52,c.ptr)
-    for i in range(n-8,n):
+    for i in range(n-8 if first_spawn is None else first_spawn,n):
         pos=struct.unpack_from('<3f',c.data,start+i*52)@A.T
         anchors['spawn%d'%i]=clear(*pos)[0]
     _,flags=c.block(c.scenario+0x378,148,c.ptr)
-    for i in [0,1,103,108]:
+    for i in [0,1,103,108,*objectives]:
         xyz=struct.unpack_from('<3f',c.data,flags+148*i)@A.T
         anchors['objective%d'%i]=ground(*xyz)[0]
     if first_pickup is not None:

@@ -120,6 +120,12 @@ def cell_floor(x,y):
 def gallery(tree,A):
     # The old indoor BSP is wholly behind local Y=0. Reserve the unused
     # solid half-space below the canyon for a separate monotone floor tree.
+    gates={(130.2,0,-1):1.07,(146.35,0,-1):1.65,(130.2,9,1):1.65}
+    return district(tree,A,X,Y,ROOF,cell_floor,gates,1)
+
+
+def district(tree,A,X,Y,ROOF,cell_floor,gates,branch):
+    """Replace an unused half-space on one side of the root plane."""
     faces = []
     planes = {}
     def plane(n,d):
@@ -175,10 +181,9 @@ def gallery(tree,A):
             a,b=corners[k],corners[(k+1)%4]
             ha,hb=at(i,j,*a),at(i,j,*b)
             ta,tb=at(i+di,j+dj,*a),at(i+di,j+dj,*b)
-            if y==0 and dj==-1 and x in (130.2,146.35):
-                ha=hb=h+(1.07 if x==130.2 else 1.65)
-            if y1==9 and dj==1 and x==130.2:
-                ha=hb=HIGH+1.65
+            opening=gates.get((x,y if dj<0 else y1,dj))
+            if opening is not None:
+                ha=hb=h+opening
             if max(ta-ha,tb-hb)<1e-6:
                 continue
             if min(ta-ha,tb-hb)<-1e-6:
@@ -196,7 +201,7 @@ def gallery(tree,A):
     columns=[divide(Y,[-1]+[branches[i,j] for j in range(len(Y)-1)]+[-1],1)
              for i in range(len(X)-1)]
     room=divide(X,[-1]+columns+[-1],0)
-    tree.nodes[0][1]=node(plane(np.array([0,1,0]),0.),tree.nodes[0][1],room)
+    tree.nodes[0][branch]=node(plane(np.array([0,1,0]),Y[0]),tree.nodes[0][branch],room)
     return faces
 
 def expand(c):
@@ -221,7 +226,7 @@ def expand(c):
     collision=limit_collision_edges(split_t_junctions(collision))
     return t,collision,cuts,walls,bores
 
-def render_faces(c,bores,cuts,walls,A):
+def render_faces(c,bores,cuts,walls,A,extension=None):
     # Retain the operative Playtest 7 material records, including its HUD-era
     # shader fixes. Only triangles intersecting a bore need to be clipped.
     B=c.bsp
@@ -254,6 +259,10 @@ def render_faces(c,bores,cuts,walls,A):
         v=np.column_stack((points,np.tile(np.r_[normal,bitangent,tangent],(len(points),1)),uv))
         for tri in triangulate([Polygon(v[::-1],mat)]):
             groups[mat].append(tri.vertices)
+
+    if extension is not None:
+        extension(A,cuts,walls,add)
+        return groups
 
     for p in cuts+walls:
         n=polygon_normal(p.vertices)
