@@ -106,7 +106,11 @@ typedef struct {float x,y,z;} real_point3d;
 #include <string.h>
 typedef float real;
 typedef struct {float i,j,k;} real_vector3d;
-struct bots_bot { real_point3d goal_point,radio_point;
+struct path_step {real_point3d point;};
+struct bots_bot {
+    real_point3d goal_point,radio_point;
+    int escape_until_tick,climb_start_tick,path_tick,path_short,item_index;
+    real climb_best_distance,escape_direction;
     long goal_surface_index,goal_tick,path_failures,climb_until_tick;
     long quiet_until,low_until,target_seen_tick,target_player_index;
     int reload_requested;
@@ -116,7 +120,10 @@ struct bots_bot { real_point3d goal_point,radio_point;
     long driver_progress_tick,driver_reverse_until_tick,vehicle_ignore_until_tick,next_vehicle_scan_tick;
     long vehicle_index,vehicle_seat_index,driver_seat_reserved;
     long radio_order,radio_life,radio_until,radio_caller,goal_kind,player_index,unit_index;
-    struct {int valid;} path; };
+    struct {
+        int valid,step_index,step_count,steps_finish_path;
+        struct path_step steps[1];
+    } path; };
 struct player_datum {long team_index,unit_index,quit_out_of_game;} players[3];
 struct unit_datum {
     int definition_index;
@@ -146,7 +153,7 @@ struct action {int control_flags;} input;
 #define bots_seat_available(u,t,s,e,g,r) (available&(1<<(s)))
 #define unit_get_aiming_vector(u,a) (*(a)=(real_vector3d){1,0,0})
 int reserved,available=7;
-struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;unsigned long flags; real move_direction,throttle_scale; int moving,fighting;};
+struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;unsigned long flags; real move_direction,throttle_scale; int moving,fighting; long weapon_index;};
 struct data_iterator {int datum_index;};
 struct {struct bots_bot bots[127];} bots_globals;
 int carrier,vip,evade,bomb;
@@ -299,6 +306,76 @@ int main(void){
     bots_bot_yield(1,&tick);
     assert(fabs(tick.move_direction)>3);
     return 0;
+}
+''')
+
+    def test_following_in_line(self):
+        # Open lane with simple acceleration-free steps. Use the actual
+        # straight-line fallback, walking and yield decisions. Reverse the
+        # calls, vary their spacing, then miss the floor for half a second.
+        movement = '\n'.join(self.bot_function('static ' + signature + '(')
+                             for signature in ('real bots_angle_difference', 'real bots_distance2d',
+                                               'boolean bots_follow_path', 'void bots_bot_walk',
+                                               'void bots_bot_yield'))
+        probe(self.order_fixture() + r'''
+#define HALO_ARM64_GUEST
+#define object_datum unit_datum
+#define _bots_goal_roam 4
+#define _bots_goal_enemy 5
+#define _bots_goal_item 6
+#define bots_weapon_loaded(i) 1.0f
+#define BOTS_DEGREES (BOTS_PI/180.f)
+#define BOTS_STEP_REACHED .5f
+#define PIN(x,a,b) fminf(fmaxf(x,a),b)
+#define _unit_control_jump_bit 8
+#define bots_search(bot,index) ((bot)->path_tick=game_time_get())
+#include "port/android/host/radio_words.h"
+#include <stdio.h>
+''' + movement + r'''
+static void call(const char *line) {
+    unsigned char roster[127]={1,1};
+    int code=radio_parse(line,roster),slot=code/32-1;
+    assert(slot==0 || slot==1);
+    assert(bots_radio_order(slot,slot,2,code%32));
+}
+static void scenario(int reverse,int delay,int gap) {
+    int i,j;
+    float maxlag=0;
+    memset(&bots_globals,0,sizeof(bots_globals));
+    memset(objects,0,sizeof(objects));
+    for(i=0;i<3;i++){
+        players[i].unit_index=i;
+        objects[i].object.parent_object_index=NONE;
+        bots_globals.bots[i].player_index=bots_globals.bots[i].unit_index=i;
+    }
+    objects[0].object.position.x=.9f;
+    objects[2].object.position.x=4.f;
+    for(i=0;i<3600;i++){
+        clock_tick=100+i;
+        if(i==0)call(reverse?"johnson follow me":"jenkins follow me");
+        if(i==delay)call(reverse?"jenkins follow me":"johnson follow me");
+        floor_surface=(gap && i>=250 && i<265)?NONE:1;
+        if(i%600<470)objects[2].object.position.x+=.06f;
+        for(j=0;j<2;j++){
+            struct bots_bot *b=bots_globals.bots+j;
+            struct bots_tick tick={.player=&players[j],.object=&objects[j],.now=clock_tick,
+                .position=objects[j].object.position,.throttle_scale=1.f,.weapon_index=NONE};
+            float lag=objects[2].object.position.x-tick.position.x;
+            int move=radio_movement(b,&tick);
+            if(move==2){bots_bot_walk(b,&tick);bots_bot_yield(j,&tick);}
+            if(i>=delay || j==1-reverse)assert(move);
+            float vx=tick.moving?.09f*tick.throttle_scale*cosf(tick.move_direction):0;
+            assert(vx>=0);
+            objects[j].object.translational_velocity.i=vx;
+            objects[j].object.position.x+=vx;
+            if(lag>maxlag && i>delay+1200)maxlag=lag;
+        }
+    }
+    assert(maxlag<3.f);
+}
+int main(void){
+  int r,d,g;
+  for(r=0;r<2;r++)for(d=120;d<=420;d+=150)for(g=0;g<2;g++)scenario(r,d,g);
 }
 ''')
 
