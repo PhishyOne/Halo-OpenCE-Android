@@ -290,6 +290,9 @@ struct bots_bot
     short radio_order;
     long radio_caller, radio_life, radio_until, radio_vehicle;
     short radio_seat;
+    long quiet_until,low_until;
+    boolean reload_requested;
+    real radio_yaw;
     real_point3d radio_point;
 #endif
 	long player_index;
@@ -4176,6 +4179,7 @@ static boolean bots_royale_goal(struct bots_bot *bot, struct bots_tick *tick)
 
 #ifdef HALO_ARM64_GUEST
 #include "bot_radio_vehicle.h"
+#include "bot_radio_field.h"
 #include "bot_radio_orders.h"
 #endif
 
@@ -4205,7 +4209,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	if (tick.player->unit_index == NONE)
     {
 #ifdef HALO_ARM64_GUEST
-        radio_cancel_order(bot);
+        radio_reset(bot);
 #endif
         /* (dead: it forgets its fight and its path; the game respawns it) */
 		bot->unit_index = NONE;
@@ -4233,7 +4237,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	{
 		/* (spawned: it looks the way its unit faces) */
 #ifdef HALO_ARM64_GUEST
-        radio_cancel_order(bot);
+        radio_reset(bot);
 #endif
 		bot->unit_index = tick.player->unit_index;
 		bot->yaw = (real)atan2(tick.object->object.forward.j, tick.object->object.forward.i);
@@ -4283,8 +4287,16 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
     if (radio_move==1 && tick.object->object.parent_object_index!=NONE) return;
 #endif
     if (config_boolean("bots.vehicle_seats") &&
-        bots_bot_vehicle_occupied(bot, bot_index, &tick))
-		return;
+        bots_bot_vehicle_occupied(bot, bot_index, &tick)) {
+#ifdef HALO_ARM64_GUEST
+        tick.flags=action->control_flags;
+        radio_restrict_fire(bot,&tick);
+        action->control_flags=tick.flags;
+        if (!TEST_FLAG(tick.flags,_unit_control_weapon_primary_trigger_bit)) action->primary_trigger=0;
+        bot->reload_requested=FALSE;
+#endif
+        return;
+    }
 	bots_bot_look(bot, &tick);
 	tick.weapon_index = bots_current_weapon(tick.unit);
 	/* A flag carrier runs home rather than abandoning the capture to duel.
@@ -4375,7 +4387,10 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bots_bot_unstick(bot, &tick);
 	}
 
-	if (tick.moving)
+	#ifdef HALO_ARM64_GUEST
+    radio_controls(bot,&tick);
+#endif
+    if (tick.moving)
 	{
 		real relative = bots_angle_difference(tick.move_direction, bot->yaw);
 

@@ -13,7 +13,7 @@ def probe(source, *args):
     with tempfile.TemporaryDirectory() as work:
         exe = Path(work)/"radio"
         subprocess.run([os.environ.get("CC","cc"),"-std=gnu11","-Werror","-I.", "-x","c","-",
-                        "-ldl","-pthread","-o",str(exe)],cwd=ROOT,input=source,text=True,check=True)
+                        "-ldl","-lm","-pthread","-o",str(exe)],cwd=ROOT,input=source,text=True,check=True)
         subprocess.run([str(exe),*args],cwd=ROOT,check=True,timeout=10)
 
 
@@ -37,9 +37,9 @@ class BotRadioTests(unittest.TestCase):
 #include "port/android/host/host_radio.c"
 #include <assert.h>
 int main(void) {
-    unsigned char all[127],copy[4096],bank[500000];
+    unsigned char all[127],copy[4096],bank[640000];
     int i,n;
-    char phrase[120],grammar[8192];
+    char phrase[120],grammar[12288];
     FILE *f=fopen("port/android/app/src/main/assets/bot_radio.opuspack","rb");
     assert(f);
     n=fread(bank,1,sizeof(bank),f);fclose(f);
@@ -56,15 +56,15 @@ int main(void) {
         char words[90],*p;
         strcpy(words,radio_names[i]);
         for(p=strtok(words,"|");p;p=strtok(NULL,"|")){
-            assert(radio_parse(p,all)==(i+1)*16);
+            assert(radio_parse(p,all)==(i+1)*32);
             snprintf(phrase,sizeof(phrase),"%s follow me",p);
-            assert(radio_parse(phrase,all)==(i+1)*16+4);
+            assert(radio_parse(phrase,all)==(i+1)*32+4);
             all[i]=0;assert(!radio_parse(phrase,all));all[i]=1;
         }
     }
     for(i=0;radio_phrases[i].phrase;i++){
         snprintf(phrase,sizeof(phrase),"jenkins %s",radio_phrases[i].phrase);
-        assert(radio_parse(phrase,all)==32+radio_phrases[i].intent);
+        assert(radio_parse(phrase,all)==64+radio_phrases[i].intent);
     }
     assert(!radio_parse("jenkins do not get out",all));
     assert(!radio_parse("jenkins johnson",all));
@@ -72,10 +72,10 @@ int main(void) {
     assert(!radio_parse("i think johnson",all));
     assert(!radio_parse("follow me",all));
     assert(!radio_parse("jenkins do not follow me",all));
-    assert(radio_parse("hey jenkins hold here",all)==37);
-    assert(radio_parse("jenkins as you were",all)==38);
+    assert(radio_parse("hey jenkins hold here",all)==69);
+    assert(radio_parse("jenkins as you were",all)==70);
     assert(!radio_result("{\"conf\":0.6,\"text\":\"jenkins follow me\"}",all));
-    assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==32);
+    assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==64);
     assert(host_android_radio(1,4,copy,all));
     assert(!host_android_radio(1,4,copy,all));
     host_android_radio(2,0,NULL,NULL);
@@ -101,6 +101,10 @@ typedef struct {float x,y,z;} real_point3d;
 typedef float real;
 typedef struct {float i,j,k;} real_vector3d;
 struct bots_bot { real_point3d goal_point,radio_point;
+    long quiet_until,low_until,target_seen_tick,target_player_index;
+    int reload_requested;
+    real radio_yaw,yaw,pitch;
+    real_point3d target_last_position;
     long radio_vehicle,radio_seat,vehicle_press_tick,driver_vehicle_index,vehicle_ignore_index;
     long driver_progress_tick,driver_reverse_until_tick,vehicle_ignore_until_tick,next_vehicle_scan_tick;
     long vehicle_index,vehicle_seat_index,driver_seat_reserved;
@@ -135,7 +139,7 @@ struct action {int control_flags;} input;
 #define bots_seat_available(u,t,s,e,g,r) (available&(1<<(s)))
 #define unit_get_aiming_vector(u,a) (*(a)=(real_vector3d){1,0,0})
 int reserved,available=7;
-struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;};
+struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;unsigned long flags;};
 struct data_iterator {int datum_index;};
 struct {struct bots_bot bots[127];} bots_globals;
 int carrier,vip,evade,bomb;
@@ -152,6 +156,33 @@ int carrier,vip,evade,bomb;
 #define bots_surface_below(a,b) ((*(b)=*(a)),1)
 #define bots_set_goal(bot,k,point,surface) ((bot)->goal_kind=(k))
 #include "port/linux/game/bot_radio_vehicle.h"
+#include <math.h>
+#define BOTS_PI 3.14159265f
+#define BOTS_VEHICLE_SEEK_RADIUS 16.f
+#define BOTS_VEHICLE_FLIP_APPROACH_RADIUS 1.4f
+#define _bots_goal_vehicle_flip 3
+#define _unit_control_weapon_primary_trigger_bit 2
+#define _unit_control_weapon_secondary_trigger_bit 3
+#define _unit_control_throw_grenade_bit 4
+#define _unit_control_use_equipment_bit 5
+#define _unit_control_crouch_modifier_bit 6
+#define _unit_control_weapon_reload_bit 7
+#define _collision_test_structure_bit 0
+#define _collision_test_front_facing_surfaces_bit 1
+static int can_flip,screened,reachable=1;
+struct collision_result {real_point3d point;struct {real_vector3d n;} plane;};
+#define collision_test_vector(f,p,v,u,h) (*(h)=(struct collision_result){{22,3,0},{{0,0,1}}},1)
+#define unit_get_camera_position(i,p) (*(p)=objects[i].object.position)
+#define bots_vehicle_can_flip(i) can_flip
+#define bots_vehicle_flip_reserved(b,i) reserved
+#define magnitude_squared3d(v) 0
+#define bots_vip_floor(a,b) ((*(b)=*(a)),1)
+#define bots_objective_route(h,a,b) ((*(b)=*(a)),reachable)
+#define bots_objective_cover(h,i,g) ((*(g)=(real_point3d){4,2,0}),1)
+#define bots_vip_screened(a,b) screened
+#define bots_current_weapon(u) 1
+#define vip_enabled() vip
+#include "port/linux/game/bot_radio_field.h"
 #include "port/linux/game/bot_radio_orders.h"
 int main(void){
     struct bots_bot *bot=&bots_globals.bots[0];
@@ -227,6 +258,44 @@ int main(void){
     assert(bot->radio_point.x==1);
     assert(bots_radio_order(0,0,1,RADIO_ADVANCE));
     assert(bot->radio_point.x==18);
+    assert(bots_radio_order(0,0,1,RADIO_LEFT));
+    assert(bot->radio_point.x==15 && bot->radio_point.y==5);
+    assert(bots_radio_order(0,0,1,RADIO_RIGHT) && bot->radio_point.y==-5);
+    assert(bots_radio_order(0,0,1,RADIO_BACK) && bot->radio_point.x==8);
+    assert(bots_radio_order(0,0,1,RADIO_MARK) && bot->radio_point.x==22);
+    reachable=0;
+    assert(!bots_radio_order(0,0,1,RADIO_LEFT) && bot->radio_order==RADIO_MARK);
+    reachable=1;
+    bot->target_seen_tick=90;bot->target_player_index=2;
+    assert(!bots_radio_order(0,0,1,RADIO_COVER));
+    screened=1;
+    assert(bots_radio_order(0,0,1,RADIO_COVER));
+    assert(bots_radio_order(0,0,1,RADIO_LOW));
+    assert(bots_radio_order(0,0,1,RADIO_SILENT));
+    assert(bot->radio_order==RADIO_COVER);
+    tick.flags=60;radio_controls(bot,&tick);assert(tick.flags==64);
+    assert(bots_radio_order(0,0,1,RADIO_UP));
+    assert(bots_radio_order(0,0,1,RADIO_FIRE));
+    tick.flags=60;radio_controls(bot,&tick);assert(tick.flags==60);
+    assert(bots_radio_order(0,0,1,RADIO_RELOAD));
+    radio_controls(bot,&tick);assert(tick.flags==128 && !bot->reload_requested);
+    objects[1].object.parent_object_index=3;
+    assert(!bots_radio_order(0,0,1,RADIO_FLIP));
+    can_flip=1;
+    assert(bots_radio_order(0,0,1,RADIO_FLIP));
+    assert(radio_movement(bot,&tick)==2 && bot->goal_kind==_bots_goal_vehicle_flip);
+    can_flip=0;assert(!radio_movement(bot,&tick));
+    assert(bots_radio_order(0,0,1,RADIO_WATCH_BACK));
+    assert(radio_movement(bot,&tick)==1);
+    radio_controls(bot,&tick);assert(bot->yaw==BOTS_PI);
+    assert(!bots_radio_order(0,0,1,RADIO_VIP));
+    vip=1;
+    assert(bots_radio_order(0,0,1,RADIO_VIP));
+    assert(radio_movement(bot,&tick)==2);
+    vip=0;assert(!radio_movement(bot,&tick));
+    assert(bots_radio_order(0,0,1,RADIO_SILENT));
+    players[1].unit_index=NONE;
+    assert(!radio_movement(bot,&tick) && !bot->quiet_until);
     return 0;
 }
 ''')

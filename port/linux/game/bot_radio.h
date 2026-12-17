@@ -170,7 +170,7 @@ static boolean radio_current(long machine,long *bot_index)
 
 static void radio_answer(int response,unsigned long now)
 {
-    int slot=response/16-1, request=response%16, clip, phrase=0;
+    int slot=response/32-1, request=response%32, clip, phrase=0;
     long index,machine=bots_first_machine()+slot;
     real_point3d a,b;
     real distance;
