@@ -18,6 +18,10 @@ class LobbyProcessLifecycleTest(unittest.TestCase):
         method=source[start:end]
         fixture='''
 import java.io.File;
+class BotRadio {
+ static boolean listening;
+ static void foreground(boolean on){listening=on;}
+}
 class FakeParent {
  protected void onDestroy(){android.os.Process.cleaned=true;}
 }
@@ -56,7 +60,9 @@ public class LifecycleTest {
    ActivityUnderTest a=new ActivityUnderTest();
    a.intent.lobby=(flags&1)!=0;a.finishing=(flags&2)!=0;
    a.changing=(flags&4)!=0;a.titleCaptureMode=(flags&8)!=0;a.lobbyBound=true;
+   BotRadio.listening=!a.titleCaptureMode;
    a.onDestroy();
+   if(BotRadio.listening)throw new AssertionError("Bot radio left active");
    boolean shouldExit=a.intent.lobby&&a.finishing&&!a.changing&&!a.titleCaptureMode;
    check(android.os.Process.killed==(shouldExit?42:0),"wrong process lifetime for flags "+flags);
    check(android.os.Process.cleaned,"SDL/Activity cleanup was skipped");
