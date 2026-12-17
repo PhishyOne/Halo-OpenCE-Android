@@ -95,6 +95,7 @@ public class LauncherActivity extends Activity {
     private ProgressBar mapAuditProgress;
     private Button shareMapsButton, receiveMapsButton, repairHostButton, stockMultiplayerExportButton;
     private LinearLayout stockMapResults;
+    private Button recoverWizardButton;
     private LinearLayout dashboardPanel;
     private LanBoardUi socialUi;
     private LauncherLobbyUi lobbyUi;
@@ -1949,7 +1950,7 @@ public class LauncherActivity extends Activity {
 
     private void setMapToolsBusy(boolean busy) {
         repairBusy = busy;
-        Button[] actions = { playButton, stockCampaignAuditButton, repairHostButton,
+        Button[] actions = { playButton, stockCampaignAuditButton, repairHostButton, recoverWizardButton,
             shareMapsButton, receiveMapsButton, customMapImportButton, stockMultiplayerExportButton,
             campaignBackupButton, campaignRestoreButton, stockCampaignImportButton,
             stockCampaignExportButton, customMapFolderButton, customMapZipButton };
@@ -2044,6 +2045,16 @@ public class LauncherActivity extends Activity {
             TextView failed = lanText("✕ " + check.title + " (" + check.filename + ") — " + check.detail, 12);
             failed.setTextColor(HUD_WARNING);
             stockMapResults.addView(failed);
+            if ("wizard.map".equals(check.filename)) {
+                recoverWizardButton = new Button(this);
+                recoverWizardButton.setText("RECOVER WIZARD");
+                hudButton(recoverWizardButton, false);
+                recoverWizardButton.setOnClickListener(v -> runMapRepair("Looking for Wizard on this phone...", () -> {
+                    String result = WizardRecovery.recover(dataRoot);
+                    return result + "\n" + refreshStockMapChecks();
+                }));
+                stockMapResults.addView(recoverWizardButton);
+            }
         }
         for (boolean campaign : new boolean[] {true, false}) {
             java.util.List<String> levels = java.util.Arrays.asList(SidewinderRepair.CAMPAIGN_MAP_FILES);

@@ -94,6 +94,17 @@ final class SidewinderRepair {
 
     private SidewinderRepair() { }
 
+    // Slot headers may be the only surviving record of an expanded map.
+    // A save slot has capacity for a whole map, followed by unused space.
+    private static boolean preserveWizardSlot(File source) {
+        if (!source.isFile() || Files.isSymbolicLink(source.toPath())) return true;
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new FileInputStream(source))) {
+            byte[] b = new byte[HEADER_BYTES];
+            in.readFully(b);
+            return !"wizard.map".equals(SidewinderRepair.detect(b));
+        } catch (IOException unreadable) { return true; }
+    }
+
     // The game reuses expanded files by embedded checksum. A repaired original
     // can have the very same header. Invalidate only matching scratch headers,
     // never checkpoints, profiles, or the installed source maps.
@@ -114,6 +125,8 @@ final class SidewinderRepair {
                 if (target == null ? !name.equals("wizard.map") &&
                         !java.util.Arrays.asList(CAMPAIGN_MAP_FILES).contains(name) : !name.equals(target))
                     continue;
+                if (target == null && name.equals("wizard.map") &&
+                        preserveWizardSlot(new File(root, "maps/wizard.map"))) continue;
                 file.seek(0);
                 file.write(new byte[HEADER_BYTES]);
                 file.getFD().sync();
@@ -404,12 +417,12 @@ final class SidewinderRepair {
             for (byte value : hash)
                 sha.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xFF));
 
-            invalidateCache(dataRoot, targetMap);
             if (Files.exists(target)) {
                 moveInSameDirectory(target, previous);
                 madeBackup = true;
             }
             try {
+                invalidateCache(dataRoot, targetMap);
                 moveInSameDirectory(staged, target);
             } catch (IOException e) {
                 if (madeBackup && !Files.exists(target)) {

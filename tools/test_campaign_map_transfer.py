@@ -1,4 +1,7 @@
 """v35 fixed-ID original Xbox map audit and transfer source safeguards."""
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,6 +15,15 @@ NET=(ROOT/"port/linux/NETCODE.md").read_text()
 VERSION=(ROOT/"port/linux/include/halo_port_limits.h").read_text()
 
 class CampaignMapTransferIntegration(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires a JDK")
+    def test_offline_wizard_recovery(self):
+        self.assertIn('WizardRecovery.recover(dataRoot)', LAUNCHER)
+        with tempfile.TemporaryDirectory() as classes:
+            subprocess.run(["javac", "-d", classes,
+                            "-sourcepath", str(ROOT/"port/android/app/src/main/java"),
+                            str(ROOT/"tools/lan/WizardRecoveryTest.java")], check=True)
+            subprocess.run(["java", "-cp", classes, "com.halo.decomp.WizardRecoveryTest"], check=True)
+
     def test_stock_campaign_allowlist_and_internal_identity(self):
         expected=("a10.map","a30.map","a50.map","b30.map","b40.map",
                   "c10.map","c20.map","c40.map","d20.map","d40.map")
