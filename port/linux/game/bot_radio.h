@@ -170,7 +170,7 @@ static boolean radio_current(long machine,long *bot_index)
 
 static void radio_answer(int response,unsigned long now)
 {
-    int slot=response/8-1, request=response%8, clip, phrase=0;
+    int slot=response/16-1, request=response%16, clip, phrase=0;
     long index,machine=bots_first_machine()+slot;
     real_point3d a,b;
     real distance;
@@ -188,7 +188,7 @@ static void radio_answer(int response,unsigned long now)
         distance=distance3d(&a,&b);
         phrase=b.z>a.z+2?7:b.z<a.z-2?8:distance<3?4:distance<12?5:6;
     }
-    if (request>=4) phrase=bots_radio_order(slot,index,radio.caller,(short)request)?request+8:15;
+    if (request>=4) phrase=bots_radio_order(slot,index,radio.caller,(short)request)? (request<7 ? request+8 : request+11) : 15;
     clip=request==0 ? slot : 127+phrase*6+slot%6;
     radio.length=host_android_radio(3,clip,radio.clip,NULL);
     radio.speaker=machine;

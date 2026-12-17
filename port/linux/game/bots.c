@@ -288,7 +288,9 @@ struct bots_bot
 {
 #ifdef HALO_ARM64_GUEST
     short radio_order;
-    long radio_caller, radio_life, radio_until;
+    long radio_caller, radio_life, radio_until, radio_vehicle;
+    short radio_seat;
+    real_point3d radio_point;
 #endif
 	long player_index;
 	long unit_index;
@@ -2297,8 +2299,8 @@ static boolean bots_choose_objective_goal(struct bots_bot *bot, long player_inde
 /* Campaign actor_action_try_to_enter_vehicle chooses by distance, seat
    availability, and a non-driver preference. Reuse the unit/seat engine but
    drive it via the player's normal Action key, not an actor order. */
-static boolean bots_vehicle_seat_usable(long bot_unit_index, long vehicle_index,
-    short seat_index, real_point3d *entrance, boolean *gunner)
+static boolean bots_seat_available(long bot_unit_index, long vehicle_index,
+    short seat_index, real_point3d *entrance, boolean *gunner, boolean requested)
 {
     struct unit_datum *vehicle = (struct unit_datum *)object_try_and_get_and_verify_type(
         vehicle_index, _object_mask_vehicle);
@@ -2326,12 +2328,13 @@ static boolean bots_vehicle_seat_usable(long bot_unit_index, long vehicle_index,
     /* A passenger in an immobile vehicle isn't useful; an empty Warthog
        turret is useful. */
     if (!TEST_FLAG(seat->flags, _unit_seat_driver_bit) &&
-        !*gunner && vehicle->unit.driver_object_index == NONE)
+        !*gunner && !requested && vehicle->unit.driver_object_index == NONE)
         return FALSE;
     /* The player's nearby-action scanner performs the private seat-label
        compatibility test before offering an Action prompt. This policy
        uses only public unit/seat APIs and waits for that final prompt. */
-    if (!seat->label[0] ||
+    if ((requested && TEST_FLAG(seat->flags,9) && vehicle->unit.driver_object_index==NONE) ||
+        !seat->label[0] ||
         !unit_has_animation_to_enter_seat(bot_unit_index, vehicle_index, seat_index) ||
         !unit_can_enter_seat(bot_unit_index, vehicle_index, seat_index, NULL))
         return FALSE;
@@ -2339,6 +2342,26 @@ static boolean bots_vehicle_seat_usable(long bot_unit_index, long vehicle_index,
     return unit_get_seat_entrance_point(bot_unit_index, vehicle_index, seat_index,
         entrance, NULL, NULL);
 }
+
+static boolean bots_vehicle_seat_usable(long unit,long vehicle,short seat,
+    real_point3d *entrance,boolean *gunner)
+{
+    return bots_seat_available(unit,vehicle,seat,entrance,gunner,FALSE);
+}
+
+#ifdef HALO_ARM64_GUEST
+static boolean radio_reserved(struct bots_bot const *bot,long vehicle,short seat)
+{
+    long i;
+    for (i=0;i<BOTS_MAXIMUM;i++) {
+        struct bots_bot const *other=&bots_globals.bots[i];
+        if (other!=bot && other->radio_order>=7 && other->radio_order<=10 &&
+            other->radio_vehicle==vehicle && other->radio_seat==seat &&
+            other->radio_until>game_time_get()) return TRUE;
+    }
+    return FALSE;
+}
+#endif
 
 /* Avoid six drivers selecting the same available seat. Count existing
    simulated drivers and in-progress reservations (never human seats). */
@@ -2558,6 +2581,9 @@ static boolean bots_vehicle_pick(struct bots_bot *bot, long bot_unit_index,
             struct unit_seat *seat;
             long surface;
             real score;
+#ifdef HALO_ARM64_GUEST
+            if (radio_reserved(bot,iterator.index,seat_index)) continue;
+#endif
             if (!bots_vehicle_seat_usable(bot_unit_index, iterator.index, seat_index,
                 &entrance, &gunner))
                 continue;
@@ -2608,6 +2634,9 @@ static boolean bots_vehicle_keep_goal(struct bots_bot *bot, long bot_unit_index)
     long surface;
     long now = game_time_get();
     if (bot->vehicle_index == NONE ||
+#ifdef HALO_ARM64_GUEST
+        radio_reserved(bot,bot->vehicle_index,bot->vehicle_seat_index) ||
+#endif
         now - bot->goal_tick >= BOTS_VEHICLE_RESERVATION_TICKS ||
         !bots_vehicle_seat_usable(bot_unit_index, bot->vehicle_index,
             bot->vehicle_seat_index, &entrance, &gunner))
@@ -3813,6 +3842,9 @@ static void bots_bot_vehicle_action(struct bots_bot *bot, struct bots_tick *tick
         tick->player->action_seat_index == bot->vehicle_seat_index &&
         tick->player->action_result == _player_action_result_enter_vehicle)
     {
+#ifdef HALO_ARM64_GUEST
+        if (radio_reserved(bot,bot->vehicle_index,bot->vehicle_seat_index)) return;
+#endif
         /* ACTION_ONLY prevents a pointless fallback reload if the prompt
            disappears on this tick; both bits are already networked. */
         tick->flags |= FLAG(_unit_control_action_bit) |
@@ -4143,6 +4175,7 @@ static boolean bots_royale_goal(struct bots_bot *bot, struct bots_tick *tick)
 }
 
 #ifdef HALO_ARM64_GUEST
+#include "bot_radio_vehicle.h"
 #include "bot_radio_orders.h"
 #endif
 
@@ -4170,8 +4203,11 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	action->desired_facing.pitch = bot->pitch;
 
 	if (tick.player->unit_index == NONE)
-	{
-		/* (dead: it forgets its fight and its path; the game respawns it) */
+    {
+#ifdef HALO_ARM64_GUEST
+        radio_cancel_order(bot);
+#endif
+        /* (dead: it forgets its fight and its path; the game respawns it) */
 		bot->unit_index = NONE;
 		bot->target_player_index = NONE;
 		bot->path.valid = FALSE;
@@ -4242,8 +4278,12 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	}
 	bot->last_vitality = vitality;
 
-	if (config_boolean("bots.vehicle_seats") &&
-		bots_bot_vehicle_occupied(bot, bot_index, &tick))
+#ifdef HALO_ARM64_GUEST
+    radio_move=radio_movement(bot,&tick);
+    if (radio_move==1 && tick.object->object.parent_object_index!=NONE) return;
+#endif
+    if (config_boolean("bots.vehicle_seats") &&
+        bots_bot_vehicle_occupied(bot, bot_index, &tick))
 		return;
 	bots_bot_look(bot, &tick);
 	tick.weapon_index = bots_current_weapon(tick.unit);
@@ -4256,7 +4296,6 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	/* Objectives may change while we are fighting; update the destination
 	   without waiting for the enemy to disappear. */
 	#ifdef HALO_ARM64_GUEST
-    radio_move=radio_movement(bot,&tick);
     if (radio_move) { /* handled after objective selection */ }
     else
 #endif
@@ -4282,6 +4321,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	vip_waiting=vip_bot_waiting(bot->player_index);
 #ifdef HALO_ARM64_GUEST
     if (radio_move == 1) vip_waiting=TRUE;
+    if (radio_move == 2) { tick.fighting=FALSE; vip_waiting=FALSE; }
 #endif
 	if (vip_waiting)
 	{
@@ -4294,8 +4334,21 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	}
 	else if (!tick.fighting)
 	{
-		bots_bot_walk(bot, &tick);
-		if (!vip_bot_evading(bot->player_index)) bots_bot_yield(bot_index, &tick);
+#ifdef HALO_ARM64_GUEST
+        /* The normal path ends one unit away. A seat prompt needs strictly
+         * less than one unit in 3D, and the closest seat must be ours. */
+        if (radio_move==2 && bot->goal_kind==_bots_goal_vehicle &&
+            bots_distance2d(&tick.position,&bot->goal_point)<1.5f) {
+            tick.move_direction=(real)atan2(bot->goal_point.y-tick.position.y,
+                bot->goal_point.x-tick.position.x);
+            tick.moving=bots_distance2d(&tick.position,&bot->goal_point)>.12f;
+            tick.throttle_scale=.55f;
+        } else
+#endif
+        {
+            bots_bot_walk(bot, &tick);
+            if (!vip_bot_evading(bot->player_index)) bots_bot_yield(bot_index, &tick);
+        }
 		bots_level_prenade(bot, &tick);
 	}
 	else if (bot->goal_kind == _bots_goal_item || bot->goal_kind == _bots_goal_objective)

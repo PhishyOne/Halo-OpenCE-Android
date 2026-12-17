@@ -37,7 +37,7 @@ class BotRadioTests(unittest.TestCase):
 #include "port/android/host/host_radio.c"
 #include <assert.h>
 int main(void) {
-    unsigned char all[127],copy[4096],bank[400000];
+    unsigned char all[127],copy[4096],bank[500000];
     int i,n;
     char phrase[120],grammar[8192];
     FILE *f=fopen("port/android/app/src/main/assets/bot_radio.opuspack","rb");
@@ -56,21 +56,26 @@ int main(void) {
         char words[90],*p;
         strcpy(words,radio_names[i]);
         for(p=strtok(words,"|");p;p=strtok(NULL,"|")){
-            assert(radio_parse(p,all)==(i+1)*8);
+            assert(radio_parse(p,all)==(i+1)*16);
             snprintf(phrase,sizeof(phrase),"%s follow me",p);
-            assert(radio_parse(phrase,all)==(i+1)*8+4);
+            assert(radio_parse(phrase,all)==(i+1)*16+4);
             all[i]=0;assert(!radio_parse(phrase,all));all[i]=1;
         }
     }
+    for(i=0;radio_phrases[i].phrase;i++){
+        snprintf(phrase,sizeof(phrase),"jenkins %s",radio_phrases[i].phrase);
+        assert(radio_parse(phrase,all)==32+radio_phrases[i].intent);
+    }
+    assert(!radio_parse("jenkins do not get out",all));
     assert(!radio_parse("jenkins johnson",all));
     assert(!radio_parse("jenkins [unk]",all));
     assert(!radio_parse("i think johnson",all));
     assert(!radio_parse("follow me",all));
     assert(!radio_parse("jenkins do not follow me",all));
-    assert(radio_parse("hey jenkins hold here",all)==21);
-    assert(radio_parse("jenkins as you were",all)==22);
+    assert(radio_parse("hey jenkins hold here",all)==37);
+    assert(radio_parse("jenkins as you were",all)==38);
     assert(!radio_result("{\"conf\":0.6,\"text\":\"jenkins follow me\"}",all));
-    assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==16);
+    assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==32);
     assert(host_android_radio(1,4,copy,all));
     assert(!host_android_radio(1,4,copy,all));
     host_android_radio(2,0,NULL,NULL);
@@ -92,11 +97,45 @@ int main(void) {
 #define _bots_goal_objective 1
 typedef int boolean;
 typedef struct {float x,y,z;} real_point3d;
-struct bots_bot { long radio_order,radio_life,radio_until,radio_caller,goal_kind,player_index,unit_index;
+#include <string.h>
+typedef float real;
+typedef struct {float i,j,k;} real_vector3d;
+struct bots_bot { real_point3d goal_point,radio_point;
+    long radio_vehicle,radio_seat,vehicle_press_tick,driver_vehicle_index,vehicle_ignore_index;
+    long driver_progress_tick,driver_reverse_until_tick,vehicle_ignore_until_tick,next_vehicle_scan_tick;
+    long vehicle_index,vehicle_seat_index,driver_seat_reserved;
+    long radio_order,radio_life,radio_until,radio_caller,goal_kind,player_index,unit_index;
     struct {int valid;} path; };
 struct player_datum {long team_index,unit_index,quit_out_of_game;} players[3];
-struct obj {struct {long parent_object_index; real_point3d position;} object;} objects[4];
-struct bots_tick {struct player_datum *player; struct obj *object; long now; real_point3d position;};
+struct unit_datum {
+    int definition_index;
+    struct {long parent_object_index,damage_flags; real_point3d position; real_vector3d up;} object;
+    struct {int parent_seat_index,driver_object_index;} unit;
+} objects[4];
+struct unit_definition {struct {struct {int count;} seats;} unit;} hog={{{3}}};
+struct object_iterator {int index;};
+struct action {int control_flags;} input;
+#define _bots_goal_vehicle 2
+#define _unit_control_action_bit 0
+#define UNIT_CONTROL_PORT_ACTION_ONLY_BIT 1
+#define FLAG(b) (1<<(b))
+#define TEST_FLAG(flags,bit) (flags)
+#define object_try_and_get_and_verify_type(i,t) object_get(i)
+#define unit_get(i) object_get(i)
+#define unit_definition_get(i) (&hog)
+#define tag_get_name(i) "warthog"
+#define config_boolean(s) TRUE
+#define object_iterator_new(it,m,f) ((it)->index=2)
+#define object_iterator_next(it) (++(it)->index==3)
+#define unit_seat_is_driver(i,s) ((s)==0)
+#define unit_seat_is_gunner(i,s) ((s)==2)
+#define bots_vehicle_driver_claimed(b,t) 0
+#define bots_vehicle_driver_limit_reached(b) 0
+#define radio_reserved(b,t,s) reserved
+#define bots_seat_available(u,t,s,e,g,r) (available&(1<<(s)))
+#define unit_get_aiming_vector(u,a) (*(a)=(real_vector3d){1,0,0})
+int reserved,available=7;
+struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;};
 struct data_iterator {int datum_index;};
 struct {struct bots_bot bots[127];} bots_globals;
 int carrier,vip,evade,bomb;
@@ -110,8 +149,9 @@ int carrier,vip,evade,bomb;
 #define data_iterator_new(it,data) ((it)->datum_index=-1)
 #define data_iterator_next(it) (++(it)->datum_index<3?&players[(it)->datum_index]:NULL)
 #define bots_distance3d(a,b) ((a)->x-(b)->x)
-#define bots_surface_below(a,b) 1
+#define bots_surface_below(a,b) ((*(b)=*(a)),1)
 #define bots_set_goal(bot,k,point,surface) ((bot)->goal_kind=(k))
+#include "port/linux/game/bot_radio_vehicle.h"
 #include "port/linux/game/bot_radio_orders.h"
 int main(void){
     struct bots_bot *bot=&bots_globals.bots[0];
@@ -142,6 +182,51 @@ int main(void){
     assert(!radio_movement(bot,&tick));
     players[1].team_index=1;
     assert(!bots_radio_order(0,0,1,4));
+    players[1].team_index=0;players[1].unit_index=1;
+    objects[1].object.parent_object_index=3;
+    objects[3].object.up.k=1;
+    tick.unit=objects; tick.action=&input;
+    reserved=1;assert(!bots_radio_order(0,0,1,RADIO_GUN));reserved=0;
+    available=3;assert(!bots_radio_order(0,0,1,RADIO_GUN));available=7;
+    assert(bots_radio_order(0,0,1,RADIO_BOARD));
+    assert(radio_movement(bot,&tick)==2 && bot->vehicle_seat_index==2);
+    available=3;
+    assert(!radio_movement(bot,&tick) && !bot->radio_order);
+    assert(bots_radio_order(0,0,1,RADIO_PASSENGER));
+    assert(radio_movement(bot,&tick)==2 && bot->vehicle_seat_index==1);
+    objects[0].object.parent_object_index=3;
+    objects[0].unit.parent_seat_index=1;
+    assert(!radio_movement(bot,&tick));
+    available=7;
+    assert(bots_radio_order(0,0,1,RADIO_GUN));
+    assert(radio_movement(bot,&tick)==1 && input.control_flags==3);
+    objects[0].object.parent_object_index=NONE;
+    assert(radio_movement(bot,&tick)==2 && bot->vehicle_seat_index==2);
+    objects[0].object.parent_object_index=3;
+    objects[0].unit.parent_seat_index=2;
+    assert(!radio_movement(bot,&tick));
+    assert(bots_radio_order(0,0,1,RADIO_EXIT));
+    tick.now+=31;input.control_flags=0;
+    assert(radio_movement(bot,&tick)==1 && input.control_flags==3);
+    objects[0].object.parent_object_index=NONE;
+    assert(!radio_movement(bot,&tick) && bot->vehicle_ignore_until_tick>tick.now);
+    assert(!bots_radio_order(0,0,1,RADIO_EXIT));
+    objects[1].object.parent_object_index=NONE;
+    assert(bots_radio_order(0,0,1,RADIO_DRIVE));
+    assert(radio_movement(bot,&tick)==2 && bot->vehicle_seat_index==0);
+    objects[0].object.parent_object_index=3;
+    objects[0].unit.parent_seat_index=0;
+    assert(!radio_movement(bot,&tick));
+    assert(bots_radio_order(0,0,1,RADIO_STOP));
+    assert(radio_movement(bot,&tick)==1);
+    assert(bots_radio_order(0,0,1,RADIO_ROLL));
+    assert(!radio_movement(bot,&tick));
+    objects[0].object.parent_object_index=NONE;
+    assert(bots_radio_order(0,0,1,RADIO_RALLY));
+    objects[1].object.position.x=12;
+    assert(bot->radio_point.x==1);
+    assert(bots_radio_order(0,0,1,RADIO_ADVANCE));
+    assert(bot->radio_point.x==18);
     return 0;
 }
 ''')
