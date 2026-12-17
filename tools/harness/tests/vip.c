@@ -155,17 +155,29 @@ static short local_random_range(short lo,short hi) {
     CHECK(lo==0&&hi>0);random_calls++;return (short)(random_pick%hi);
 }
 static int route_calls,route_blocked,support_blocked,bend;
+static int screen,cover_blocked,bad_floor,bad_detour;
+static boolean bots_vip_floor(real_point3d const *p,real_point3d *ground) {
+    *ground=*p;
+    if(bad_floor)ground->z-=3;
+    return TRUE;
+}
+static boolean bots_vip_screened(real_point3d const *from,real_point3d const *to) {
+    if(to->x<7) return FALSE;
+    return (screen==1 && from->x<1) || screen==2 || (screen==3 && from->y>1);
+}
 static boolean bots_objective_route_steps(real_point3d const *start,real_point3d const *goal,
         real spacing,short count,boolean require_complete,real_point3d *points) {
     int i;
     real dx=goal->x-start->x,dy=goal->y-start->y,dz=goal->z-start->z;
     real length=sqrtf(dx*dx+dy*dy+dz*dz);
     route_calls++;
-    CHECK(require_complete==(spacing==8.0f));
+    CHECK(require_complete==(spacing==8.0f || spacing==1.0f));
+    if(spacing==1.0f && cover_blocked) return FALSE;
     if(route_blocked || (support_blocked && spacing==8.0f)) return FALSE;
     for(i=0;i<count;i++) {
         real f=length>0?MIN(1.0f,spacing*(i+1)/length):0;
         points[i].x=start->x+dx*f;points[i].y=start->y+dy*f;points[i].z=start->z+dz*f;
+        if(bad_detour && spacing==1.0f && i==0)points[i].x=3;
         if(bend && spacing==2.0f) {points[i].x=start->x;points[i].y=start->y+spacing*(i+1);}
     }
     return TRUE;
@@ -188,6 +200,7 @@ static void setup(int number) {
     memset(&variant,0,sizeof(variant));memset(&slayer,0,sizeof(slayer));
     memset(flags,0,sizeof(flags));memset(spawns,0,sizeof(spawns));
     memset(marker,0,sizeof(marker));memset(seats_def,0,sizeof(seats_def));
+    screen=cover_blocked=bad_floor=bad_detour=0;
     random_pick=random_calls=0;
     route_calls=route_blocked=support_blocked=bend=0;
     client=map_bad=game_over=tick=kills=deletes=base_inits=0;game_number=number;mode=_game_mode_vip;
@@ -272,10 +285,92 @@ static void escort_decisions(void) {
     CHECK(vip_bot_goal(player_ids[3],&goal)&&goal.x==2);
 }
 
+static void guarded_start(void) {
+    setup(0);
+    players[0].network_player_data.machine_index=64;
+    players[2].network_player_data.machine_index=65;
+    units[2].object.position.x=5.0f;
+    units[1].object.position.x=8.0f;
+    start_first();
+    CHECK(state.vip_slot==0);
+}
+static void contact(int scout,int enemy) {
+    vip_bot_sighting(player_ids[scout],player_ids[enemy],&units[enemy].object.position);
+}
+static void danger_decisions(void) {
+    real_point3d goal;
+    int i,calls;
+    guarded_start();
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==2);
+    contact(2,1);tick+=6;
+    CHECK(vip_bot_waiting(player_ids[0])&&vip_bot_evading(player_ids[0]));
+    CHECK(vip_bot_goal(player_ids[2],&goal)&&goal.x==6);
+    units[1].object.position.x=-8; /* unseen movement must not move the report */
+    tick+=12;CHECK(vip_bot_waiting(player_ids[0]));
+    tick+=30;CHECK(!vip_bot_waiting(player_ids[0]));
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x==2);
+    contact(0,1);tick+=6;CHECK(!vip_bot_waiting(player_ids[0])); /* moving away */
+    guarded_start();units[2].object.position.x=0;
+    for(i=0;i<40;i++) {
+        contact(0,1);
+        CHECK(vip_bot_waiting(player_ids[0])); /* including the four-second solo leg */
+        tick+=6;
+    }
+    guarded_start();screen=1;contact(2,1);
+    CHECK(vip_bot_waiting(player_ids[0])); /* hidden here, exposed round the corner */
+    screen=2;tick+=6;CHECK(!vip_bot_waiting(player_ids[0])); /* solid wall across both */
+    guarded_start();screen=3;contact(0,1);
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.y>1.0f&&!vip_bot_waiting(player_ids[0]));
+    calls=route_calls;
+    for(i=0;i<100;i++) CHECK(vip_bot_goal(player_ids[0],&goal));
+    CHECK(calls==route_calls);
+    units[0].object.position=goal;tick+=6;
+    CHECK(vip_bot_waiting(player_ids[0]));
+    guarded_start();screen=3;contact(0,1);cover_blocked=1;
+    CHECK(vip_bot_waiting(player_ids[0])&&route_calls==4);
+    guarded_start();screen=3;contact(0,1);bad_floor=1;
+    CHECK(vip_bot_waiting(player_ids[0])&&route_calls==2);
+    guarded_start();screen=3;contact(0,1);bad_detour=1;
+    CHECK(vip_bot_waiting(player_ids[0]));
+    guarded_start();units[1].object.position.x=3;contact(0,1);
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x<-1.0f);
+    units[3].object.position.x=-3;contact(2,3);tick+=6;
+    CHECK(vip_bot_waiting(player_ids[0])); /* previous retreat no longer clear */
+    guarded_start();vip_bot_hurt(player_ids[0]);
+    CHECK(vip_bot_waiting(player_ids[0]));
+    tick+=24;CHECK(!vip_bot_waiting(player_ids[0]));
+    contact(2,1);vip_bot_hurt(player_ids[0]);
+    CHECK(vip_bot_goal(player_ids[0],&goal)&&goal.x<-1.0f);
+    guarded_start();contact(2,1);units[1].object.damage_flags=FLAG(_object_dead_bit);
+    CHECK(!vip_bot_waiting(player_ids[0]));
+    guarded_start();contact(0,1);unit_ids[1]++;arm(1);
+    CHECK(!vip_bot_waiting(player_ids[0]));
+    guarded_start();units[2].object.position.x=11;contact(2,1);
+    units[2].object.position.x=5;contact(0,2);contact(3,1);
+    CHECK(!vip_bot_waiting(player_ids[0])); /* far scout, ally, opposite team */
+    guarded_start();contact(0,1);CHECK(vip_bot_waiting(player_ids[0]));
+    guarded_start();CHECK(!vip_bot_waiting(player_ids[0])); /* round reset */
+    client=1;contact(0,1);client=0;tick+=6;
+    CHECK(!vip_bot_waiting(player_ids[0]));
+    /* Exercise the actual round objective after a temporary obstruction. */
+    guarded_start();contact(2,1);CHECK(vip_bot_waiting(player_ids[0]));
+    for(i=0;i<15 && state.phase==VIP_ACTIVE;i++) {
+        advance(tick+30);
+        if(state.phase!=VIP_ACTIVE) break;
+        if(!vip_bot_waiting(player_ids[0])) {
+            CHECK(vip_bot_goal(player_ids[0],&goal));
+            units[0].object.position=goal;
+            units[2].object.position.x=MIN(20,goal.x+5);
+        }
+    }
+    CHECK(state.reason==VIP_EXTRACTED&&state.score[0]==1);
+}
+
 int main(void) {
     struct distributed_vip_state first, later, bad;
     real_point3d goal;
     escort_decisions();
+    danger_decisions();
     setup(0);
     CHECK(engine.allow_pick_up(unit_ids[0],99)); /* ordinary initial loadout still permitted */
     start_first();

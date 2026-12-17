@@ -35,7 +35,7 @@ enum { VIP_ESCORT_PLAN_TICKS=30, VIP_ESCORT_REGROUP_TICKS=120 };
 
 /* One shared plan per second, independent of bot count. It uses at most
  * two surface searches; normal movement still owns each bot's path.
- * Only friendly positions are consulted, never hidden enemy information. */
+ * A separate short-lived safety check uses reports from actual bot sight. */
 static struct {
     long tick, vip, unit, support, support_unit, waiting_since;
     long members[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
@@ -43,6 +43,27 @@ static struct {
     real_point3d legs[3], goal, origin;
     boolean waiting;
 } escort;
+
+/* Host observations come only from normal bot perception. Store what the
+ * escort saw, never a live pointer to an enemy position behind a wall. */
+enum { VIP_MEMORY=45, VIP_REVIEW=6, VIP_CONTACTS=3 };
+struct vip_contact {
+    long player, unit, seen;
+    real_point3d at;
+};
+static struct {
+    struct vip_contact contacts[VIP_CONTACTS];
+    long review, hurt_until, search_after, shelter_until, retreat_after;
+    real_point3d shelter;
+    boolean active, moving;
+} safety;
+
+static void safety_reset(void)
+{
+    short i;
+    csmemset(&safety,0,sizeof(safety));
+    for(i=0;i<VIP_CONTACTS;i++) safety.contacts[i].player=NONE;
+}
 
 static void escort_reset(void)
 {
@@ -193,6 +214,165 @@ static real escort_distance(real_point3d const *a,real_point3d const *b)
     return (real)sqrt(dx*dx+dy*dy+dz*dz);
 }
 
+void vip_bot_sighting(long observer,long enemy,real_point3d const *seen)
+{
+    struct player_datum *scout,*other,*principal;
+    struct unit_datum *eye,*vip;
+    long now;
+    short i,slot=0;
+    real distance,worst=-1.0f;
+    if(!vip_enabled() || state.phase!=VIP_ACTIVE || !seen || network_game_distributed_client()) return;
+    principal=player_try_and_get(host_vip);
+    vip=living(principal);
+    if(!vip || principal->unit_index!=host_vip_unit ||
+       !bots_machine_is_bot(principal->network_player_data.machine_index)) return;
+    scout=player_try_and_get(observer);other=player_try_and_get(enemy);eye=living(scout);
+    if(!eye || scout->team_index!=state.escort_team || !living(other) ||
+       other->team_index!=1-state.escort_team || !bots_machine_is_bot(scout->network_player_data.machine_index) ||
+       escort_distance(&eye->object.position,&vip->object.position)>10.0f) return;
+    distance=escort_distance(seen,&vip->object.position);
+    if(!(distance<=24.0f)) return;
+    now=game_time_get();
+    for(i=0;i<VIP_CONTACTS;i++)
+    {
+        struct vip_contact *c=&safety.contacts[i];
+        real priority;
+        if(c->player==enemy) { slot=i;break; }
+        priority=c->player==NONE || now-c->seen>=VIP_MEMORY ? 1000.0f :
+            escort_distance(&c->at,&vip->object.position)+(now-c->seen)*0.2f;
+        if(priority>worst) { worst=priority;slot=i; }
+    }
+    if(i==VIP_CONTACTS && distance>worst) return;
+    safety.contacts[slot].player=enemy;
+    safety.contacts[slot].unit=other->unit_index;
+    safety.contacts[slot].seen=now;
+    safety.contacts[slot].at=*seen;
+}
+
+void vip_bot_hurt(long player)
+{
+    if(vip_enabled() && state.phase==VIP_ACTIVE && player==host_vip &&
+       !network_game_distributed_client())
+    {
+        safety.hurt_until=game_time_get()+24;
+        safety.review=0;
+    }
+}
+
+/* Prefer a short, screened step. Never route through the danger to get
+ * behind it. An open retreat is reserved for close contact or damage. */
+static boolean vip_escape(real_point3d const *from,real_point3d const *threats[],short count,
+    boolean retreat,real_point3d *goal)
+{
+    real_point3d choices[2],route[4];
+    real scores[2]={-1000.0f,-1000.0f};
+    short i,j,k;
+    for(i=0;i<16;i++)
+    {
+        real angle=(real)(i%8)*0.78539816f,radius=i<8?1.65f:3.0f;
+        real_point3d candidate=*from,ground;
+        real margin=1000.0f,score;
+        boolean screened=TRUE;
+        candidate.x+=radius*(real)cos(angle);candidate.y+=radius*(real)sin(angle);
+        if(!bots_vip_floor(&candidate,&ground) || fabs(ground.z-from->z)>.65f ||
+           bots_vip_screened(from,&ground)) continue;
+        for(j=0;j<count;j++)
+        {
+            real delta=escort_distance(&ground,threats[j])-escort_distance(from,threats[j]);
+            if(delta<margin) margin=delta;
+            if(!bots_vip_screened(&ground,threats[j])) screened=FALSE;
+        }
+        if(margin<-.25f || (!screened && (!retreat || margin<1.0f))) continue;
+        score=(screened?20.0f:0.0f)+margin-radius*.65f-
+            .25f*escort_distance(&ground,&escort.legs[0]);
+        if(score<=scores[1]) continue;
+        k=score>scores[0]?0:1;
+        if(k==0 && scores[0]>-1000.0f) { scores[1]=scores[0];choices[1]=choices[0]; }
+        scores[k]=score;choices[k]=ground;
+    }
+    for(i=0;i<2 && scores[i]>-1000.0f;i++)
+    {
+        boolean clear=TRUE;
+        if(!bots_objective_route_steps(from,&choices[i],1.0f,4,TRUE,route) ||
+           escort_distance(&route[3],&choices[i])>.25f) continue;
+        for(j=0;j<count;j++)
+            for(k=0;k<4;k++)
+                if(escort_distance(&route[k],threats[j])+.35f<escort_distance(from,threats[j]))
+                    clear=FALSE;
+        if(clear) { *goal=choices[i];return TRUE; }
+    }
+    return FALSE;
+}
+
+static void vip_protect(void)
+{
+    struct unit_datum *u;
+    long now=game_time_get();
+    real_point3d const *from,*threats[VIP_CONTACTS];
+    short i,count=0;
+    boolean hit,advance_risky=FALSE,exposed=FALSE,close=FALSE;
+    if(now<safety.review) return;
+    safety.review=now+VIP_REVIEW;
+    safety.active=safety.moving=FALSE;
+    u=living(player_try_and_get(escort.vip));
+    if(!u) return;
+    from=&u->object.position;
+    hit=now<safety.hurt_until;
+    for(i=0;i<VIP_CONTACTS;i++)
+    {
+        struct vip_contact *c=&safety.contacts[i];
+        struct player_datum *p;
+        real here,next;
+        boolean open,step_open;
+        if(c->player==NONE) continue;
+        p=player_try_and_get(c->player);
+        if(now<c->seen || now-c->seen>=VIP_MEMORY || !living(p) ||
+           p->unit_index!=c->unit || p->team_index!=1-state.escort_team)
+        { c->player=NONE;continue; }
+        here=escort_distance(from,&c->at);
+        next=escort_distance(&escort.legs[0],&c->at);
+        if(here>14.0f && !hit) continue;
+        open=!bots_vip_screened(from,&c->at);
+        step_open=!bots_vip_screened(&escort.legs[0],&c->at);
+        if(!open && !step_open) continue;
+        threats[count++]=&c->at;
+        if(open) exposed=TRUE;
+        if(open && here<5.0f) close=TRUE;
+        /* Do not stop an escape from a pursuer. A blind corner is unsafe
+         * even if the escort on its far side is still alive. */
+        if(step_open && (!open || next<=here+.25f)) advance_risky=TRUE;
+    }
+    /* When the next leg is already behind a wall or leads away from all
+     * known contacts, let an advancing VIP keep moving even after a hit. */
+    if(!advance_risky && !(hit && (!count || escort.waiting)) && !(escort.waiting && close))
+    {
+        safety.shelter_until=0;
+        return;
+    }
+    safety.active=TRUE;
+    if(!count || !exposed) { safety.shelter_until=0;return; }
+    if(now<safety.shelter_until)
+    {
+        for(i=0;i<count;i++)
+            if(escort_distance(&safety.shelter,threats[i])+.25f<escort_distance(from,threats[i]))
+                break;
+        if(i==count)
+        {
+            safety.moving=escort_distance(from,&safety.shelter)>.40f;
+            return;
+        }
+        safety.shelter_until=0;
+    }
+    if(now<safety.search_after) return;
+    safety.search_after=now+30;
+    if(vip_escape(from,threats,count,(close || hit) && now>=safety.retreat_after,&safety.shelter))
+    {
+        safety.moving=TRUE;
+        safety.shelter_until=now+45;
+        safety.retreat_after=now+90;
+    }
+}
+
 static boolean escort_plan(void)
 {
     struct data_iterator it;
@@ -212,6 +392,7 @@ static boolean escort_plan(void)
     target=player_for_vip();p=player_try_and_get(target);unit=living(p);
     if(!unit) return FALSE;
     if(escort.vip!=target || escort.unit!=p->unit_index || now<escort.tick) escort_reset();
+    safety.review=0;
     escort.tick=now;escort.vip=target;escort.unit=p->unit_index;
     escort.support=escort.support_unit=NONE;
     escort.origin=escort.goal=unit->object.position;escort.waiting=TRUE;
@@ -274,7 +455,14 @@ static boolean escort_plan(void)
 
 boolean vip_bot_waiting(long index)
 {
-    return vip_player_is_vip(index) && escort_plan() && escort.waiting;
+    if(!vip_player_is_vip(index) || !escort_plan()) return FALSE;
+    vip_protect();
+    return safety.active ? !safety.moving : escort.waiting;
+}
+
+boolean vip_bot_evading(long player)
+{
+    return safety.active && player==host_vip && vip_player_is_vip(player);
 }
 
 boolean vip_bot_goal(long index,real_point3d *point)
@@ -282,7 +470,12 @@ boolean vip_bot_goal(long index,real_point3d *point)
     struct player_datum *p;
     long slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(index);
     if(!point || !escort_plan()) return FALSE;
-    if(vip_player_is_vip(index)) { *point=escort.goal;return TRUE; }
+    if(vip_player_is_vip(index))
+    {
+        vip_protect();
+        *point=safety.active ? (safety.moving?safety.shelter:escort.origin) : escort.goal;
+        return TRUE;
+    }
     p=player_try_and_get(index);
     if(!living(p)) return FALSE;
     if(p->team_index==state.escort_team)
@@ -315,6 +508,7 @@ static void stage_reset(long now)
     struct player_datum *p;
     struct object_iterator objects;
     escort_reset();
+    safety_reset();
     csmemset(old_units,0xff,sizeof(old_units));
     /* Remove old grenades/projectiles before the next attempt. Do not
      * count deliberate round-reset deaths in career totals. */
@@ -396,6 +590,7 @@ static void update(void)
         }
         if(!vip_start_round(&state,(int)now,DATUM_INDEX_TO_ABSOLUTE_INDEX(candidate),vip_identity(candidate))) return;
         host_vip=candidate;host_vip_unit=p->unit_index;
+        safety_reset();
         disarm(p,u);
         /* Fully charged stock overshield, once, with stock depletion and
          * decay. Never grant the invulnerable overcharging phase. */
@@ -464,7 +659,9 @@ static boolean init(void)
     csmemset(&state,0,sizeof(state));
     state.game_number=network_game_get_game()?network_game_get_number_of_games_played():0;
     state.escort_team=state.game_number&1;state.vip_slot=-1;
-    map_checked=map_valid=0;host_vip=host_vip_unit=ready_since=NONE;
+    map_checked=map_valid=0;
+    safety_reset();
+    host_vip=host_vip_unit=ready_since=NONE;
     csmemset(old_units,0xff,sizeof(old_units));
     v->universal_variant.score_to_win=vip_target();
     v->universal_variant.lives=0;v->universal_variant.odd_man_out=FALSE;

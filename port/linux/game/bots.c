@@ -1436,6 +1436,35 @@ boolean bots_objective_route(real_point3d const *start, real_point3d const *goal
     return bots_objective_search(start,goal,ground,TRUE);
 }
 
+boolean bots_vip_floor(real_point3d const *candidate, real_point3d *ground)
+{
+    struct collision_result collision;
+    real_vector3d up={0.0f,0.0f,.65f};
+    real_point3d start;
+    if(bots_surface_below(candidate,ground)==NONE) return FALSE;
+    start=*ground;start.z+=.05f;
+    return !collision_test_vector(FLAG(_collision_test_structure_bit) |
+        FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+        FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+        &start,&up,NONE,&collision);
+}
+
+/* Count solid walls and scenery as cover, never a passing player. */
+boolean bots_vip_screened(real_point3d const *from, real_point3d const *to)
+{
+    struct collision_result collision;
+    real_point3d eye=*from;
+    real_vector3d vector;
+    eye.z+=.55f;
+    vector.i=to->x-from->x;
+    vector.j=to->y-from->y;
+    vector.k=to->z-from->z;
+    return collision_test_vector(FLAG(_collision_test_structure_bit) |
+        FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+        FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+        &eye,&vector,NONE,&collision);
+}
+
 boolean bots_objective_cover(real_point3d const *center, long ordinal, real_point3d *point)
 {
     real angle=(real)(ordinal%8)*BOTS_PI/4.0f;
@@ -2193,6 +2222,12 @@ static boolean bots_choose_objective_goal(struct bots_bot *bot, long player_inde
 	if (vip_enabled())
     {
 		if (!vip_bot_goal(player_index, &point)) return FALSE;
+        if (vip_bot_evading(player_index))
+        {
+            bot->unstick_until_tick=bot->escape_until_tick=bot->climb_until_tick=0;
+            if (bot->goal_kind==_bots_goal_objective && bots_distance3d(&bot->goal_point,&point)>.25f)
+                bot->goal_kind=_bots_goal_none;
+        }
 		surface = bots_surface_below(&point, &ground);
 		if (surface == NONE) return FALSE;
 		bots_set_goal(bot, _bots_goal_objective, &ground, surface);
@@ -3419,6 +3454,8 @@ static void bots_bot_look(struct bots_bot *bot, struct bots_tick *tick)
 			bot->target_player_index = target;
 			bot->target_seen_tick = tick->now;
 			bot->target_last_position = target_object->object.position;
+			if (vip_enabled())
+				vip_bot_sighting(bot->player_index,target,&bot->target_last_position);
 			surface_index = bots_unit_surface(target_player->unit_index, &ground);
 			if (surface_index != NONE)
 				bot->target_last_surface_index = surface_index;
@@ -4179,7 +4216,10 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	/* hurt: it turns to look for who did it */
 	vitality = tick.object->object.body_vitality + tick.object->object.shield_vitality;
 	if (vitality < bot->last_vitality - 0.01f)
+	{
 		bot->hurt_tick = tick.now;
+		if (vip_player_is_vip(bot->player_index)) vip_bot_hurt(bot->player_index);
+	}
 	bot->last_vitality = vitality;
 
 	if (config_boolean("bots.vehicle_seats") &&
@@ -4227,7 +4267,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 	else if (!tick.fighting)
 	{
 		bots_bot_walk(bot, &tick);
-		bots_bot_yield(bot_index, &tick);
+		if (!vip_bot_evading(bot->player_index)) bots_bot_yield(bot_index, &tick);
 		bots_level_prenade(bot, &tick);
 	}
 	else if (bot->goal_kind == _bots_goal_item || bot->goal_kind == _bots_goal_objective)
@@ -4248,7 +4288,7 @@ static void bots_bot_update(struct bots_bot *bot, long bot_index, struct player_
 		bots_carries_objective(tick.player, bot->player_index)))
 		bots_bot_weapons(bot, &tick);
 	bots_bot_objective_action(bot, &tick);
-	if (!vip_waiting)
+	if (!vip_waiting && !vip_bot_evading(bot->player_index))
 	{
 		bots_bot_vehicle_action(bot, &tick);
 		bots_bot_unstick(bot, &tick);
