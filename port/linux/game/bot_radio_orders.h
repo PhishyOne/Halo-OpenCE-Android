@@ -1,4 +1,25 @@
-/* Short host-side orders, bound to one life of both players. */
+/* Host-side orders are bound to one life of both players. */
+enum { RADIO_FOLLOW=4 };
+
+static boolean radio_order_active(struct bots_bot const *bot,long now)
+{
+    return bot->radio_order==RADIO_FOLLOW || (bot->radio_order && now<bot->radio_until);
+}
+
+/* When trailing a moving squadmate, leave room without reversing down the
+ * corridor. Keep the usual yielding rule for crossing and head-on traffic. */
+static boolean radio_follow_pace(struct bots_bot const *bot,struct bots_bot const *other,
+    struct bots_tick *tick,real distance,real speed,real vx,real vy)
+{
+    if (bot->radio_order!=RADIO_FOLLOW || other->radio_order!=RADIO_FOLLOW ||
+        bot->radio_caller!=other->radio_caller || bot->radio_life!=other->radio_life ||
+        vx*(real)cos(tick->move_direction)+vy*(real)sin(tick->move_direction)<.7f*speed)
+        return FALSE;
+    if (distance<.55f) tick->moving=FALSE;
+    else if (tick->throttle_scale>.75f) tick->throttle_scale=.75f;
+    return TRUE;
+}
+
 static void radio_cancel_order(struct bots_bot *bot)
 {
     if (!bot->radio_order) return;
@@ -21,7 +42,7 @@ static void radio_reset(struct bots_bot *bot)
 
 static boolean radio_busy(struct bots_bot *bot,long now)
 {
-    return (bot->radio_order && now<bot->radio_until) || now<bot->quiet_until ||
+    return radio_order_active(bot,now) || now<bot->quiet_until ||
         now<bot->low_until || bot->reload_requested;
 }
 
@@ -37,7 +58,7 @@ boolean bots_radio_order(long slot,long player_index,long caller,short order)
     struct bots_bot *bot;
     struct player_datum *player,*leader;
     long now=game_time_get(),parent;
-    if (slot<0 || slot>=BOTS_MAXIMUM || order<4 || order>RADIO_VIP) return FALSE;
+    if (slot<0 || slot>=BOTS_MAXIMUM || order<RADIO_FOLLOW || order>RADIO_VIP) return FALSE;
     bot=&bots_globals.bots[slot];
     if (bot->player_index!=player_index || bot->unit_index==NONE) return FALSE;
     player=player_get(player_index);
@@ -79,7 +100,7 @@ boolean bots_radio_order(long slot,long player_index,long caller,short order)
     bot->radio_order=order;
     bot->radio_caller=caller;
     bot->radio_life=leader->unit_index;
-    bot->radio_until=now+TICKS_PER_SECOND*(order==5 ? 8 : order==RADIO_STOP ? 30 :
+    bot->radio_until=order==RADIO_FOLLOW ? 0 : now+TICKS_PER_SECOND*(order==5 ? 8 : order==RADIO_STOP ? 30 :
         order>=RADIO_BOARD && order<=RADIO_DRIVE ? 20 : 15);
     return TRUE;
 }
@@ -91,7 +112,7 @@ static int radio_movement(struct bots_bot *bot,struct bots_tick *tick)
     struct player_datum *p;
     real_point3d point;
     long surface;
-    if (bot->radio_order && (tick->now>=bot->radio_until ||
+    if (bot->radio_order && (!radio_order_active(bot,tick->now) ||
         !radio_duty_allows(bot->player_index,tick->player,bot->radio_order))) radio_cancel_order(bot);
     if (radio_busy(bot,tick->now)) {
         data_iterator_new(&it,player_data);
@@ -121,8 +142,18 @@ static int radio_movement(struct bots_bot *bot,struct bots_tick *tick)
                 bot->radio_order<=RADIO_WATCH_FRONT)) return 1;
             if (bot->radio_order==RADIO_VIP && !radio_vip(tick->player,&bot->radio_point)) break;
             point=bot->radio_order>=RADIO_RALLY ? bot->radio_point : object_get(p->unit_index)->object.position;
-            if (bots_distance3d(&point,&tick->position)<(bot->radio_order==4 || bot->radio_order==RADIO_VIP ? 1.8f : .85f)) return 1;
+            if (bots_distance3d(&point,&tick->position)<(bot->radio_order==RADIO_FOLLOW || bot->radio_order==RADIO_VIP ? 1.8f : .85f)) return 1;
             surface=bots_surface_below(&point,&point);
+            if (bot->radio_order==RADIO_FOLLOW) {
+                /* A jump or drop can briefly put the leader over empty space.
+                 * Wait and sample again without losing the assignment. */
+                if (surface==NONE) return 1;
+                /* Refresh a reached waypoint even when the leader moved less
+                 * than the normal goal reuse threshold on the same surface. */
+                if (bot->goal_kind==_bots_goal_objective &&
+                    bots_distance3d(&bot->goal_point,&tick->position)<1.f)
+                    bot->goal_kind=_bots_goal_none;
+            }
             if (surface==NONE) break;
             bots_set_goal(bot,_bots_goal_objective,&point,surface);
             return 2;

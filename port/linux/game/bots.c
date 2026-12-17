@@ -3695,6 +3695,11 @@ static void bots_bot_walk(struct bots_bot *bot, struct bots_tick *tick)
 	}
 }
 
+#ifdef HALO_ARM64_GUEST
+static boolean radio_follow_pace(struct bots_bot const *bot,struct bots_bot const *other,
+    struct bots_tick *tick,real distance,real speed,real vx,real vy);
+#endif
+
 /* the bots in each other's way (a team's bots leaving their base by the same
 door, Longest's, jammed in it a whole game, each going round the others):
 the one with the higher index steps back from the other, while the other
@@ -3727,6 +3732,11 @@ static void bots_bot_yield(long bot_index, struct bots_tick *tick)
 		{
 			continue;
 		}
+#ifdef HALO_ARM64_GUEST
+		if (radio_follow_pace(&bots_globals.bots[bot_index], other, tick, distance, velocity,
+			object->object.translational_velocity.i, object->object.translational_velocity.j))
+			return;
+#endif
 		tick->move_direction = (real)atan2(-dy, -dx);
 		tick->throttle_scale = 0.6f;
 		return;

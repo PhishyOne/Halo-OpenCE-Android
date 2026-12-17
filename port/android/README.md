@@ -4,6 +4,21 @@ See [Android voice chat and bot radio](../../docs/v120-bot-radio.md) for
 Open Mic and incoming voice volume. See [Field radio](../../docs/v122-radio.md)
 for the full command list and Chimera Playtest 5.
 
+### Following more than one bot (host v123)
+
+Call “Jenkins, follow me”. Wait for the reply, then call “Johnson, follow me”.
+Each living teammate keeps a separate follow order. They stop close to you
+and start again when you move. In a doorway a trailing follower slows behind
+a squadmate moving the same way. A temporary gap under your feet makes the
+bot wait for ground and retry.
+
+“Jenkins, as you were” releases Jenkins alone. A new movement or seat order
+for Jenkins replaces his follow order. “Hold fire” and “weapons free” keep
+him following. The 15-second limit on follow from v120 through v122 is gone.
+It ends on a life or team change, a disconnect, or conflicting objective duty.
+A blocked route can still separate the group. The host decides movement and
+the radio still allows one answer at a time.
+
 `ninja android` builds the game for 64-bit ARM Android (arm64-v8a).
 `ninja android_apk` makes an app from it:
 `port/android/app/build/outputs/apk/debug/app-debug.apk`.

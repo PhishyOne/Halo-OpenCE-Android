@@ -1,4 +1,4 @@
-"""Real name grammar, Opus bank validation and temporary movement orders."""
+"""Real name grammar, Opus bank validation, squad follow and temporary orders."""
 import os
 from pathlib import Path
 import re
@@ -84,8 +84,14 @@ int main(void) {
 }
 ''')
 
-    def test_temporary_orders(self):
-        probe(r'''
+    @staticmethod
+    def bot_function(signature):
+        source = (ROOT / "port/linux/game/bots.c").read_text()
+        start = source.index(signature)
+        return source[start:source.index('\n}', start) + 2]
+
+    def order_fixture(self):
+        return r'''
 #include <assert.h>
 #include <stddef.h>
 #define NONE -1
@@ -101,6 +107,7 @@ typedef struct {float x,y,z;} real_point3d;
 typedef float real;
 typedef struct {float i,j,k;} real_vector3d;
 struct bots_bot { real_point3d goal_point,radio_point;
+    long goal_surface_index,goal_tick,path_failures,climb_until_tick;
     long quiet_until,low_until,target_seen_tick,target_player_index;
     int reload_requested;
     real radio_yaw,yaw,pitch;
@@ -113,7 +120,7 @@ struct bots_bot { real_point3d goal_point,radio_point;
 struct player_datum {long team_index,unit_index,quit_out_of_game;} players[3];
 struct unit_datum {
     int definition_index;
-    struct {long parent_object_index,damage_flags; real_point3d position; real_vector3d up;} object;
+    struct {long parent_object_index,damage_flags; real_point3d position; real_vector3d up,translational_velocity;} object;
     struct {int parent_seat_index,driver_object_index;} unit;
 } objects[4];
 struct unit_definition {struct {struct {int count;} seats;} unit;} hog={{{3}}};
@@ -139,22 +146,25 @@ struct action {int control_flags;} input;
 #define bots_seat_available(u,t,s,e,g,r) (available&(1<<(s)))
 #define unit_get_aiming_vector(u,a) (*(a)=(real_vector3d){1,0,0})
 int reserved,available=7;
-struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;unsigned long flags;};
+struct bots_tick {struct player_datum *player; struct unit_datum *object; long now; real_point3d position; struct unit_datum *unit; struct action *action;unsigned long flags; real move_direction,throttle_scale; int moving,fighting;};
 struct data_iterator {int datum_index;};
 struct {struct bots_bot bots[127];} bots_globals;
 int carrier,vip,evade,bomb;
 #define player_get(i) (&players[i])
 #define object_get(i) (&objects[i])
-#define game_time_get() 100
+static long clock_tick=100;
+#define game_time_get() clock_tick
 #define bomb_enabled() bomb
 #define vip_bot_evading(i) evade
 #define bots_carries_objective(p,i) carrier
 #define vip_player_is_vip(i) vip
 #define data_iterator_new(it,data) ((it)->datum_index=-1)
 #define data_iterator_next(it) (++(it)->datum_index<3?&players[(it)->datum_index]:NULL)
-#define bots_distance3d(a,b) ((a)->x-(b)->x)
-#define bots_surface_below(a,b) ((*(b)=*(a)),1)
-#define bots_set_goal(bot,k,point,surface) ((bot)->goal_kind=(k))
+#include <math.h>
+''' + self.bot_function('static real bots_distance3d(') + r'''
+static long floor_surface=1;
+#define bots_surface_below(a,b) ((*(b)=*(a)),floor_surface)
+''' + self.bot_function('static void bots_set_goal(') + r'''
 #include "port/linux/game/bot_radio_vehicle.h"
 #include <math.h>
 #define BOTS_PI 3.14159265f
@@ -184,6 +194,116 @@ struct collision_result {real_point3d point;struct {real_vector3d n;} plane;};
 #define vip_enabled() vip
 #include "port/linux/game/bot_radio_field.h"
 #include "port/linux/game/bot_radio_orders.h"
+'''
+
+    def test_two_named_followers(self):
+        probe(self.order_fixture() + r'''
+#include "port/android/host/radio_words.h"
+static void call(const char *line) {
+    unsigned char roster[127]={1,1};
+    int code=radio_parse(line,roster),slot=code/32-1;
+    assert(slot==0 || slot==1);
+    assert(bots_radio_order(slot,slot,2,code%32));
+}
+int main(void){
+    struct bots_bot *johnson=bots_globals.bots,*jenkins=johnson+1;
+    struct bots_tick a={players,objects,100,{0}},b={players+1,objects+1,100,{0}};
+    int i;
+    for(i=0;i<3;i++){
+        players[i].unit_index=i;
+        objects[i].object.parent_object_index=NONE;
+        bots_globals.bots[i].player_index=bots_globals.bots[i].unit_index=i;
+    }
+    objects[2].object.position.x=10;
+    call("jenkins follow me");
+    assert(radio_movement(jenkins,&b)==2);
+    clock_tick+=4*TICKS_PER_SECOND;
+    call("johnson follow me");
+    for(i=0;i<120*TICKS_PER_SECOND;i++,clock_tick++){
+        a.now=b.now=clock_tick;
+        objects[2].object.position.x+=.025f;
+        assert(radio_movement(johnson,&a)==2);
+        assert(radio_movement(jenkins,&b)==2);
+        assert(fabs(jenkins->goal_point.x-objects[2].object.position.x)<1.5f);
+        assert(fabs(johnson->goal_point.x-objects[2].object.position.x)<1.5f);
+    }
+    assert(!bots_radio_order(1,1,0,5));
+    floor_surface=NONE;
+    assert(radio_movement(jenkins,&b)==1);
+    floor_surface=1;
+    assert(radio_movement(jenkins,&b)==2);
+    b.position.x=jenkins->goal_point.x-.8f;
+    objects[2].object.position.x=jenkins->goal_point.x;
+    assert(radio_movement(jenkins,&b)==1);
+    objects[2].object.position.x+=1.2f;
+    assert(radio_movement(jenkins,&b)==2);
+    assert(jenkins->goal_point.x==objects[2].object.position.x);
+    call("jenkins hold fire");
+    call("johnson as you were");
+    assert(!radio_movement(johnson,&a));
+    assert(radio_movement(jenkins,&b)==2 && jenkins->quiet_until>b.now);
+    call("johnson follow me");
+    call("jenkins hold position");
+    assert(radio_movement(jenkins,&b)==1 && radio_movement(johnson,&a)==2);
+    b.now=clock_tick+8*TICKS_PER_SECOND;
+    assert(!radio_movement(jenkins,&b) && !jenkins->radio_order);
+    players[2].unit_index=3;
+    assert(!radio_movement(johnson,&a) && !johnson->radio_order);
+    assert(!radio_movement(jenkins,&b) && !jenkins->quiet_until);
+    call("jenkins follow me");
+    carrier=1;
+    assert(!radio_movement(jenkins,&b) && !jenkins->radio_order);
+    carrier=0;
+    call("jenkins follow me");
+    players[2].quit_out_of_game=1;
+    assert(!radio_movement(jenkins,&b) && !jenkins->radio_order);
+    return 0;
+}
+''')
+
+    def test_followers_in_a_doorway(self):
+        probe(self.order_fixture() + '''
+#define HALO_ARM64_GUEST
+#define object_datum unit_datum
+''' + self.bot_function('static void bots_bot_yield(') + r'''
+int main(void){
+    struct bots_bot *johnson=bots_globals.bots,*jenkins=johnson+1;
+    struct bots_tick tick={players+1,objects+1,100,{0}};
+    int i;
+    for(i=0;i<3;i++){
+        players[i].unit_index=i;
+        objects[i].object.parent_object_index=NONE;
+        bots_globals.bots[i].player_index=bots_globals.bots[i].unit_index=i;
+    }
+    assert(bots_radio_order(1,1,2,4));
+    assert(bots_radio_order(0,0,2,4));
+    tick.moving=1; tick.throttle_scale=1;
+    objects[0].object.position.x=.85f;
+    objects[0].object.translational_velocity.i=.04f;
+    bots_bot_yield(1,&tick);
+    assert(tick.moving && tick.move_direction==0 && tick.throttle_scale==.75f);
+    objects[0].object.position.x=.4f;
+    bots_bot_yield(1,&tick);
+    assert(!tick.moving);
+    tick.moving=1; tick.throttle_scale=1;
+    objects[0].object.position.x=2;
+    bots_bot_yield(1,&tick);
+    assert(tick.moving && tick.move_direction==0 && tick.throttle_scale==1);
+    objects[0].object.position.x=.85f;
+    objects[0].object.translational_velocity.i=-.04f;
+    bots_bot_yield(1,&tick);
+    assert(fabs(tick.move_direction)>3);
+    objects[0].object.translational_velocity.i=.04f;
+    tick.move_direction=0;
+    johnson->radio_caller=1;
+    bots_bot_yield(1,&tick);
+    assert(fabs(tick.move_direction)>3);
+    return 0;
+}
+''')
+
+    def test_temporary_orders(self):
+        probe(self.order_fixture() + r'''
 int main(void){
     struct bots_bot *bot=&bots_globals.bots[0];
     struct bots_tick tick={players,objects,100,{0}};
