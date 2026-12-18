@@ -232,6 +232,62 @@ struct collision_result {real_point3d point;struct {real_vector3d n;} plane;};
                                   '\n#include "port/linux/game/bot_radio_vehicle.h"')
         probe(fixture + test.replace('/* DISPATCH */', dispatch))
 
+    def test_marked_warthog_controls(self):
+        # Feed a real mark through the driver's usual steering, progress
+        # checks and throttle output. The ordinary objective is behind us.
+        fixture = self.order_fixture()
+        fixture = fixture.replace('goal_point,radio_point;', 'goal_point,radio_point,driver_progress_point;')
+        fixture = fixture.replace('up,translational_velocity;', 'up,translational_velocity,forward;')
+        fixture = fixture.replace('struct action {int control_flags;}',
+            'struct action {int control_flags; float primary_trigger; '
+            'struct {float yaw,pitch;} desired_facing; real_vector3d throttle;}')
+        fixture = fixture.replace('#define tag_get_name(i) "warthog"', '#define tag_get_name(i) "vehicles/warthog"')
+        probe(fixture+"""
+#define HALO_ARM64_GUEST 1
+#include "port/linux/game/bot_vehicle_driver_policy.h"
+#define BOTS_DRIVER_PROGRESS_TICKS 90
+#define BOTS_DRIVER_REVERSE_TICKS 30
+#define BOTS_DRIVER_MIN_PROGRESS 1.f
+#define _bots_goal_roam 4
+#define platform_log(...)
+static int defaults;
+#define bots_objectives_active() 1
+#define bots_choose_objective_goal(b,p) (++defaults, (b)->goal_kind=_bots_goal_objective,(b)->goal_point=(real_point3d){-6,0,0},1)
+#define bots_pick_roam_goal(b,p) assert(0)
+"""+self.bot_function('static real bots_distance2d(')+self.bot_function('static void bots_bot_driver_control(')+"""
+int main(void) {
+    struct bots_bot *bot=bots_globals.bots;
+    struct bots_tick t={.now=clock_tick,.player=players,.object=objects,.unit=objects,.action=&input};
+    struct unit_datum *v=&objects[3];
+    bot->player_index=bot->unit_index=players[0].unit_index=0;
+    players[1].unit_index=1;
+    objects[0].object.parent_object_index=3;
+    objects[1].object.parent_object_index=3;
+    v->object.up.k=1;v->object.forward.i=1;v->unit.driver_object_index=0;
+    assert(bots_radio_order(0,0,1,RADIO_MARK));
+    assert(radio_movement(bot,&t)==2);
+    bots_bot_driver_control(bot,0,&t,3,v);
+    assert(defaults==0 && bot->goal_point.x==22 && bot->goal_point.y==3);
+    assert(input.throttle.i>0 && input.desired_facing.yaw>.13 && input.desired_facing.yaw<.14);
+    t.now+=95;
+    assert(radio_movement(bot,&t)==2);
+    bots_bot_driver_control(bot,0,&t,3,v);
+    assert(input.throttle.i<0 && defaults==0);
+    t.now+=31;
+    assert(radio_movement(bot,&t)==2);
+    bots_bot_driver_control(bot,0,&t,3,v);
+    assert(input.throttle.i>0 && defaults==0);
+    v->object.position.x=21;v->object.position.y=3;
+    assert(radio_movement(bot,&t)==1 && bot->radio_order==RADIO_STOP);
+    clock_tick=t.now;
+    assert(bots_radio_order(0,0,1,RADIO_DRIVE));
+    assert(!radio_movement(bot,&t));
+    bots_bot_driver_control(bot,0,&t,3,v);
+    assert(defaults==1 && bot->goal_point.x==-6);
+    return 0;
+}
+""")
+
     def test_two_named_followers(self):
         probe(self.order_fixture() + r'''
 #include "port/android/host/radio_words.h"

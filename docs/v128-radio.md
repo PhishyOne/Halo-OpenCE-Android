@@ -14,3 +14,18 @@ The host sees reasons for blocked orders and can see an unclear-call prompt for 
 Run python3 -m unittest tools.test_bot_radio tools.test_bot_vehicle_driving tools.test_bot_vehicle_crews tools.test_voice_radio tools.test_vip and python3 tools/test_bot_vehicle_flip.py. Run python3 tools/radio_guide.py to print the 360-phrase guide. The dispatcher tests use synthetic game states, including conflicting owners, driver choice, interrupted boarding, refusals, arrival, one group reply and 50 followers.
 
 With the pinned small English model on Linux and four eSpeak voice variants, 79 of 96 positive calls matched on each of the 8- and 64-name rosters. 17 were silent or unclear on each. No wrong commands fired on either roster, including 24 negative controls per roster. This is a development sample. Live phone audio, LAN timing and driving around map obstacles need playtesting.
+
+### Android recognizer comparison
+
+The signed build source is 22764a2f. A separate Termux test compiled its recognizer and v127's recognizer on the same Android device. Both used the installed version's Vosk library and pinned offline English model, a 64-name roster and identical Opus audio. Four synthetic voice variants read 24 orders each. This test bypassed the microphone, speech gate and live game.
+
+| Intended calls | v127 | v128 |
+| --- | --- | --- |
+| 64 supported by both | 47 | 58 |
+| 32 newly supported | 0 | 24 |
+| All 96 | 47 | 82 |
+| Join commands | 8/16 | 16/16 |
+| Driver requests | 8/20 | 13/20 |
+| Mark requests | 3/20 | 15/20 |
+
+Both versions rejected all 24 negative controls. On v128 nine positive calls were flagged unclear, five were silent and zero produced an unintended command. The v127 parser returned one unintended command on the newly supported set. “Jenkins, drive” and “Jenkins, take the wheel” each matched four times. “Squad, drive” matched twice. The names and voices varied across phrases, so these results only describe the test sample.
