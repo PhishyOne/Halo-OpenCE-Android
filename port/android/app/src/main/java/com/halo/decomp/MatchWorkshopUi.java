@@ -54,6 +54,13 @@ final class MatchWorkshopUi {
                 android.util.Log.w("HaloWorkshop", "Crossfire import: " + error.getMessage());
             }
         }
+        if (inbox.accepts(PlaylistInbox.TWELVE_GAUGE)) {
+            try (InputStream in = a.getAssets().open("playlists/twelve-gauge.haloplaylist")) {
+                inbox.add(PlaylistInbox.TWELVE_GAUGE, in);
+            } catch (IOException error) {
+                android.util.Log.w("HaloWorkshop", "Twelve Gauge import: " + error.getMessage());
+            }
+        }
         for (File media : a.getExternalMediaDirs()) {
             if (media != null) inbox.scan(new File(media, "Playlists"), warning -> android.util.Log.w("HaloWorkshop", warning));
         }

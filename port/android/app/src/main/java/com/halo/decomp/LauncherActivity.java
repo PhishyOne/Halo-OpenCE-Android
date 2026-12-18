@@ -2049,7 +2049,7 @@ public class LauncherActivity extends Activity {
                 recoverWizardButton = new Button(this);
                 recoverWizardButton.setText("RECOVER WIZARD");
                 hudButton(recoverWizardButton, false);
-                recoverWizardButton.setOnClickListener(v -> runMapRepair("Looking for Wizard on this phone...", () -> {
+                recoverWizardButton.setOnClickListener(v -> runMapRepair("Checking Wizard backups, map data and cached geometry...", () -> {
                     String result = WizardRecovery.recover(dataRoot);
                     return result + "\n" + refreshStockMapChecks();
                 }));

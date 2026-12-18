@@ -10,6 +10,7 @@ import java.util.*;
 final class PlaylistInbox {
     private static final int MAX_PACK_BYTES = 64 * 1024;
     static final String CROSSFIRE = "e73659b2-6113-4e6d-be40-dee85f36bbe9";
+    static final String TWELVE_GAUGE = "402356a6-e625-45de-9eb4-86401432280b";
     static final String SUFFIX = ".haloplaylist";
 
     private final File store;

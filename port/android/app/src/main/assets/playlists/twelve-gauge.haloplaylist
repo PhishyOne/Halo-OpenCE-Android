@@ -1,0 +1,18 @@
+format=1
+id=402356a6-e625-45de-9eb4-86401432280b
+title=Halo Night: Twelve Gauge
+shuffle=false
+loop=false
+rounds=12
+round.1=chillout team_slayer BOTS_VS_PLAYERS 3 2 true time_limit=6 score_to_win=25 weapon_set=7 loadout=1 primary_weapon=4 secondary_weapon=0
+round.2=ratrace gun_game FREE_FOR_ALL 3 2 false time_limit=7 gun_game_order=2 gun_game_melee_demotes=1
+round.3=beavercreek vip BALANCED 5 2 false score_to_win=2
+round.4=boardingaction snipers FREE_FOR_ALL 3 2 false time_limit=6 score_to_win=12
+round.5=putput sticks_and_stones FREE_FOR_ALL 0 2 false time_limit=5 score_to_win=10
+round.6=sidewinder team_slayer BALANCED 9 2 true time_limit=9 score_to_win=45
+round.7=prisoner rockets FREE_FOR_ALL 2 2 false time_limit=5 score_to_win=12 gravity_percent=55
+round.8=damnation team_king BALANCED 5 2 false time_limit=7 score_to_win=90 moving_hill=1
+round.9=longest team_slayer BOTS_VS_PLAYERS 5 2 false time_limit=6 score_to_win=30 weapon_set=7 loadout=1 primary_weapon=4 secondary_weapon=0
+round.10=hangemhigh swat BALANCED 5 2 false time_limit=7 score_to_win=30
+round.11=carousel sticks_and_stones FREE_FOR_ALL 3 2 false time_limit=5 score_to_win=12 gravity_percent=80
+round.12=bloodgulch ctf BALANCED 9 2 true time_limit=12 score_to_win=3
