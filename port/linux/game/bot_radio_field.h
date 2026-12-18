@@ -25,7 +25,7 @@ static boolean radio_vip(struct player_datum *p,real_point3d *goal)
 static boolean radio_field_goal(struct bots_bot *bot,struct player_datum *leader,short order)
 {
     real_point3d here=object_get(bot->unit_index)->object.position;
-    real_point3d goal=object_get(leader->unit_index)->object.position,ground;
+    real_point3d goal=object_get(leader->unit_index)->object.position,ground,route;
     real_vector3d aim;
     real yaw,x,y;
     int i;
@@ -70,12 +70,21 @@ static boolean radio_field_goal(struct bots_bot *bot,struct player_datum *leader
     if (order==RADIO_MARK) {
         struct collision_result hit;
         unit_get_camera_position(leader->unit_index,&goal);
-        aim.i*=36; aim.j*=36; aim.k*=36;
+        aim.i*=60; aim.j*=60; aim.k*=60;
         if (!collision_test_vector(FLAG(_collision_test_structure_bit) |
-            FLAG(_collision_test_front_facing_surfaces_bit),&goal,&aim,leader->unit_index,&hit)) return FALSE;
+            FLAG(_collision_test_front_facing_surfaces_bit),&goal,&aim,leader->unit_index,&hit))
+            return radio_decline(bot,RADIO_NO_MARK);
+        /* Stand off walls. A failed search can still write its floor point,
+         * so do not overwrite an earlier accepted destination on failure. */
         goal=hit.point;
         goal.x+=hit.plane.n.i*.6f;
         goal.y+=hit.plane.n.j*.6f;
+        if (!bots_vip_floor(&goal,&ground))
+            return radio_decline(bot,RADIO_NO_MARK);
+        if (!bots_objective_route(&here,&ground,&route))
+            return radio_decline(bot,RADIO_NO_ROUTE);
+        bot->radio_point=route;
+        return TRUE;
     } else {
         real forward=order==RADIO_BACK ? -4.f : 3.f;
         real left=order==RADIO_LEFT ? 5.f : order==RADIO_RIGHT ? -5.f : 0.f;
@@ -83,7 +92,10 @@ static boolean radio_field_goal(struct bots_bot *bot,struct player_datum *leader
         goal.x+=forward*x-left*y;
         goal.y+=forward*y+left*x;
     }
-    return bots_vip_floor(&goal,&ground) && bots_objective_route(&here,&ground,&bot->radio_point);
+    if (!bots_vip_floor(&goal,&ground) || !bots_objective_route(&here,&ground,&route))
+        return radio_decline(bot,RADIO_NO_ROUTE);
+    bot->radio_point=route;
+    return TRUE;
 }
 
 static void radio_restrict_fire(struct bots_bot *bot,struct bots_tick *tick)

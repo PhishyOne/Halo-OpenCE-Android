@@ -56,6 +56,12 @@ static boolean radio_duty_allows(long index,struct player_datum *p,short order)
 
 #include "bot_radio_squad.h"
 
+static boolean radio_driving_to_mark(struct bots_bot *bot,long vehicle,long now)
+{
+    return bot->radio_order==RADIO_MARK && bot->radio_vehicle==vehicle &&
+        vehicle!=NONE && radio_order_active(bot,now);
+}
+
 static boolean radio_issue(long slot,long player_index,long caller,short order,long ordinal)
 {
     struct bots_bot *bot;
@@ -64,24 +70,35 @@ static boolean radio_issue(long slot,long player_index,long caller,short order,l
     if (slot<0 || slot>=BOTS_MAXIMUM || order<RADIO_FOLLOW ||
         (order>RADIO_VIP && order!=RADIO_SPREAD && order!=RADIO_DEFEND)) return FALSE;
     bot=&bots_globals.bots[slot];
+    bot->radio_problem=0;
     if (bot->player_index!=player_index || bot->unit_index==NONE) return FALSE;
     player=player_get(player_index);
     leader=player_get(caller);
     if (!leader || !player || player->unit_index!=bot->unit_index ||
-        leader->unit_index==NONE || player->team_index!=leader->team_index ||
-        (radio_busy(bot,now) && bot->radio_caller!=caller)) return FALSE;
+        leader->unit_index==NONE || player->team_index!=leader->team_index) return FALSE;
     radio_squad_refresh(bot,player);
-    if (bot->squad_member && bot->squad_leader!=caller) return FALSE;
+    if (bot->squad_member && bot->squad_leader!=caller)
+        return radio_decline(bot,RADIO_OTHER_LEADER);
+    if (radio_busy(bot,now) && bot->radio_caller!=caller)
+        return radio_decline(bot,RADIO_OTHER_ORDER);
     if (ordinal>=0 && !bots_radio_member(slot,player_index,caller)) return FALSE;
     if (order==6) {
         if (!radio_busy(bot,now)) return FALSE;
         radio_reset(bot);
         return TRUE;
     }
-    if (!radio_duty_allows(player_index,player,order)) return FALSE;
+    if (!radio_duty_allows(player_index,player,order)) return radio_decline(bot,RADIO_DUTY);
     parent=object_get(player->unit_index)->object.parent_object_index;
+    if (order==RADIO_DRIVE && parent!=NONE) {
+        struct unit_datum *v=radio_hog(parent);
+        if (v && v->unit.driver_object_index==bot->unit_index)
+            order=RADIO_ROLL;
+    }
     /* Do not move seated crew around when the rest of the squad loads up. */
     if (ordinal>=0 && order==RADIO_BOARD && parent!=NONE) return FALSE;
+    if (bot->radio_order==RADIO_DRIVE && radio_order_active(bot,now) &&
+        parent==NONE && (order==RADIO_MARK || (ordinal>=0 && order==RADIO_BOARD)))
+        return radio_decline(bot,RADIO_BOARDING);
     if (order>=RADIO_LOW && order<=RADIO_RELOAD) {
         if (parent!=NONE && order!=RADIO_FIRE && order!=RADIO_SILENT) return FALSE;
         if (order==RADIO_RELOAD && bots_current_weapon(unit_get(bot->unit_index))==NONE) return FALSE;
@@ -96,12 +113,24 @@ static boolean radio_issue(long slot,long player_index,long caller,short order,l
     }
     if (order==RADIO_SPREAD || order==RADIO_DEFEND) {
         if (ordinal<0 || parent!=NONE || !radio_sector(bot,leader,order,ordinal)) return FALSE;
+    } else if (order==RADIO_MARK) {
+        if (parent!=NONE) {
+            struct unit_datum *v=radio_hog(parent);
+            if (!v || v->unit.driver_object_index!=bot->unit_index)
+                return radio_decline(bot,RADIO_WRONG_DRIVER);
+            if (!config_boolean("bots.vehicle_driving") || !config_boolean("bots.vehicle_seats"))
+                return radio_decline(bot,RADIO_DISABLED);
+            if (v->object.up.k<.4f) return radio_decline(bot,RADIO_FLIPPED);
+        }
+        if (!radio_field_goal(bot,leader,order)) return FALSE;
+        bot->radio_vehicle=parent;
     } else if (order>=RADIO_LEFT) {
         if (parent!=NONE || !radio_field_goal(bot,leader,order)) return FALSE;
     } else if (order>=RADIO_BOARD && order<=RADIO_ROLL) {
         if (!radio_pick_crew(bot,leader,order)) return FALSE;
-    } else if (parent!=NONE || (order>=RADIO_RALLY && !radio_destination(bot,leader,order)))
-        return FALSE;
+    } else if (parent!=NONE) return radio_decline(bot,RADIO_SEATED);
+    else if (order>=RADIO_RALLY && !radio_destination(bot,leader,order))
+        return radio_decline(bot,RADIO_NO_MARK);
     radio_cancel_order(bot);
     bot->vehicle_index=NONE;
     bot->vehicle_seat_index=NONE;
@@ -111,7 +140,8 @@ static boolean radio_issue(long slot,long player_index,long caller,short order,l
     bot->radio_order=order;
     bot->radio_caller=caller;
     bot->radio_life=leader->unit_index;
-    bot->radio_until=order==RADIO_FOLLOW ? 0 : now+TICKS_PER_SECOND*(order==5 ? 8 : (order==RADIO_STOP || order==RADIO_DEFEND) ? 30 :
+    bot->radio_until=order==RADIO_FOLLOW ? 0 : now+TICKS_PER_SECOND*(order==5 ? 8 :
+        (order==RADIO_STOP || order==RADIO_DEFEND || order==RADIO_MARK || order==RADIO_RALLY) ? 30 :
         order>=RADIO_BOARD && order<=RADIO_DRIVE ? 20 : 15);
     return TRUE;
 }
@@ -160,6 +190,18 @@ static int radio_movement(struct bots_bot *bot,struct bots_tick *tick)
                 if (move) return move;
                 break;
             }
+            if (bot->radio_order==RADIO_MARK && bot->radio_vehicle!=NONE) {
+                long parent=tick->object->object.parent_object_index;
+                struct unit_datum *v=radio_hog(parent);
+                if (!v || !radio_driving_to_mark(bot,parent,tick->now) ||
+                    v->unit.driver_object_index!=bot->unit_index) break;
+                if (bots_distance3d(&v->object.position,&bot->radio_point)<2.5f) {
+                    bot->radio_order=RADIO_STOP;
+                    bot->radio_until=tick->now+30*TICKS_PER_SECOND;
+                    return 1;
+                }
+                return 2; /* Normal driving controls steer toward the mark. */
+            }
             if (tick->object->object.parent_object_index!=NONE) break;
             if (bot->radio_order==5 || (bot->radio_order>=RADIO_WATCH_LEFT &&
                 bot->radio_order<=RADIO_WATCH_FRONT)) return 1;
@@ -177,6 +219,8 @@ static int radio_movement(struct bots_bot *bot,struct bots_tick *tick)
                     bots_distance3d(&bot->goal_point,&tick->position)<1.f)
                     bot->goal_kind=_bots_goal_none;
             }
+            if (surface==NONE && (bot->radio_order==RADIO_MARK || bot->radio_order==RADIO_RALLY))
+                return 1;
             if (surface==NONE) break;
             bots_set_goal(bot,_bots_goal_objective,&point,surface);
             return 2;

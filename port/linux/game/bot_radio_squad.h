@@ -31,6 +31,7 @@ int bots_radio_assignment(long slot,long index,long caller,short request)
     struct player_datum *leader,*player;
     if (slot<0 || slot>=BOTS_MAXIMUM) return 15;
     bot=&bots_globals.bots[slot];
+    bot->radio_problem=0;
     if (bot->player_index!=index || bot->unit_index==NONE) return 15;
     player=player_try_and_get(index);
     leader=player_try_and_get(caller);
@@ -45,8 +46,15 @@ int bots_radio_assignment(long slot,long index,long caller,short request)
         radio_leave_squad(bot);
         return RADIO_LINE_LEAVE;
     }
-    if (request!=RADIO_JOIN || (bot->squad_member && bot->squad_leader!=caller) ||
-        (radio_busy(bot,game_time_get()) && bot->radio_caller!=caller)) return 15;
+    if (request!=RADIO_JOIN) return 15;
+    if (bot->squad_member && bot->squad_leader!=caller) {
+        bot->radio_problem=RADIO_OTHER_LEADER;
+        return 15;
+    }
+    if (radio_busy(bot,game_time_get()) && bot->radio_caller!=caller) {
+        bot->radio_problem=RADIO_OTHER_ORDER;
+        return 15;
+    }
     bot->squad_member=TRUE;
     bot->squad_leader=caller;
     bot->squad_team=player->team_index;

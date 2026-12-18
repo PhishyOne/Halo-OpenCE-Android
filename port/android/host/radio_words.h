@@ -103,9 +103,12 @@ static const struct { const char *phrase; int intent; } radio_phrases[] = {
     {"get in the passenger seat",9},
     {"ride passenger",9},
     {"get in the front",9},
+    {"get in and drive",10}, {"take the drivers seat",10},
+    {"drive this warthog",10}, {"drive my warthog",10},
+    {"get behind the wheel",10}, {"take the driver side",10},
     {"drive",10},
     {"you drive",10},
-    {"take the wheel",10},
+    {"take the wheel",10}, {"take that wheel",10},
     {"take the driver seat",10},
     {"get in the driver seat",10},
     {"get in the drivers seat",10},
@@ -151,6 +154,7 @@ static const struct { const char *phrase; int intent; } radio_phrases[] = {
     {"keep driving",13},
     {"drive on",13},
     {"keep going",13},
+    {"here",14}, {"get here",14}, {"come over here",14},
     {"come here",14},
     {"get over here",14},
     {"come to me",14},
@@ -196,6 +200,9 @@ static const struct { const char *phrase; int intent; } radio_phrases[] = {
     {"behind me",18},
     {"back off",18},
     {"break contact",18},
+    {"go here",19}, {"move here",19}, {"go right here",19},
+    {"go over there",19}, {"move over there",19}, {"go to this spot",19},
+    {"drive here",19}, {"drive there",19}, {"drive over there",19},
     {"go there",19},
     {"move there",19},
     {"go to that spot",19},
@@ -321,6 +328,10 @@ static const struct { const char *phrase; int intent; } radio_phrases[] = {
     {"defend the v i p",31},
     {"cover the v i p",31},
     {"follow the v i p",31},
+    {"join me",RADIO_JOIN}, {"on my squad",RADIO_JOIN},
+    {"get on my squad",RADIO_JOIN}, {"get in my squad",RADIO_JOIN},
+    {"join my team",RADIO_JOIN}, {"join up",RADIO_JOIN},
+    {"you are on my squad",RADIO_JOIN}, {"be on my squad",RADIO_JOIN},
     {"join my squad",RADIO_JOIN}, {"join the squad",RADIO_JOIN},
     {"join squad",RADIO_JOIN}, {"you are in my squad",RADIO_JOIN},
     {"leave my squad",RADIO_LEAVE}, {"leave the squad",RADIO_LEAVE},
@@ -336,7 +347,16 @@ static const struct { const char *phrase; int intent; } radio_phrases[] = {
 
 static int radio_grammar(char *out, size_t size, const unsigned char *allowed)
 {
-    int i,n=snprintf(out,size,"[\"[unk]\",\"hey\",\"squad\"");
+    /* Vosk also learns word transitions. Teach it that "squad" starts
+     * orders as well as ending "join my squad". Keep explicit negatives
+     * recognizable so the exact parser can reject them. */
+    int i,n=snprintf(out,size,"[\"[unk]\",\"hey\",\"squad\","
+        "\"squad drive\",\"squad take the wheel\",\"squad form up\","
+        "\"squad go here\",\"squad go there\",\"squad regroup\","
+        "\"squad load up\",\"squad disband\",\"squad radio check\","
+        "\"squad come here\",\"squad follow me\",\"squad get out\","
+        "\"do not drive\",\"do not join my squad\",\"do not go here\","
+        "\"drive there\",\"go here\",\"go there\",\"squad status\"");
     for(i=0;i<127;i++) if(allowed[i]) {
         const char *p=radio_names[i];
         while(*p) {

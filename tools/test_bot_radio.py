@@ -69,6 +69,16 @@ int main(void) {
         snprintf(phrase,sizeof(phrase),"squad %s",radio_phrases[i].phrase);
         assert(radio_parse(phrase,all)==(radio_group_command(request)?128*RADIO_STRIDE+request:0));
     }
+    {
+        const char *result="{\"conf\":1,\"text\":\"johnson drive\",\"end\":0.5}";
+        short sound[16000]={0};
+        assert(radio_complete(result,all,sound,16000)==RADIO_STRIDE+10);
+        for(i=11000;i<14000;i++) sound[i]=1200;
+        assert(radio_complete(result,all,sound,16000)==RADIO_UNCLEAR);
+        assert(!radio_parse("squad do not drive",all));
+        assert(!radio_parse("jenkins do not join my squad",all));
+        assert(!radio_parse("go here",all));
+    }
     assert(!radio_parse("jenkins do not get out",all));
     assert(!radio_parse("jenkins johnson",all));
     assert(!radio_parse("jenkins [unk]",all));
@@ -77,7 +87,7 @@ int main(void) {
     assert(!radio_parse("jenkins do not follow me",all));
     assert(radio_parse("hey jenkins hold here",all)==2*RADIO_STRIDE+5);
     assert(radio_parse("jenkins as you were",all)==2*RADIO_STRIDE+6);
-    assert(!radio_result("{\"conf\":0.6,\"text\":\"jenkins follow me\"}",all));
+    assert(radio_result("{\"conf\":0.6,\"text\":\"jenkins follow me\"}",all)==RADIO_UNCLEAR);
     assert(radio_result("{\"conf\":1,\"text\":\"jenkins\"}",all)==2*RADIO_STRIDE);
     assert(host_android_radio(1,4,copy,all));
     assert(!host_android_radio(1,4,copy,all));
@@ -123,12 +133,12 @@ struct bots_bot {
     long radio_vehicle,radio_seat,vehicle_press_tick,driver_vehicle_index,vehicle_ignore_index;
     long driver_progress_tick,driver_reverse_until_tick,vehicle_ignore_until_tick,next_vehicle_scan_tick;
     long vehicle_index,vehicle_seat_index,driver_seat_reserved;
-    long radio_order,radio_life,radio_until,radio_caller,goal_kind,player_index,unit_index;
+    long radio_problem,radio_order,radio_life,radio_until,radio_caller,goal_kind,player_index,unit_index;
     struct {
         int valid,step_index,step_count,steps_finish_path;
         struct path_step steps[1];
     } path; };
-struct player_datum {long team_index,unit_index,quit_out_of_game;} players[3];
+struct player_datum {long team_index,unit_index,quit_out_of_game;wchar_t name[12];} players[3];
 struct unit_datum {
     int definition_index;
     struct {long parent_object_index,damage_flags; real_point3d position; real_vector3d up,translational_velocity;} object;
@@ -151,8 +161,10 @@ struct action {int control_flags;} input;
 #define object_iterator_next(it) (++(it)->index==3)
 #define unit_seat_is_driver(i,s) ((s)==0)
 #define unit_seat_is_gunner(i,s) ((s)==2)
-#define bots_vehicle_driver_claimed(b,t) 0
-#define bots_vehicle_driver_limit_reached(b) 0
+static int moving_hog,claimed,driver_limit;
+#define magnitude_squared3d(v) moving_hog
+#define bots_vehicle_driver_claimed(b,t) claimed
+#define bots_vehicle_driver_limit_reached(b) driver_limit
 #define radio_reserved(b,t,s) reserved
 #define bots_seat_available(u,t,s,e,g,r) (available&(1<<(s)))
 #define unit_get_aiming_vector(u,a) (*(a)=(real_vector3d){1,0,0})
@@ -197,7 +209,7 @@ struct collision_result {real_point3d point;struct {real_vector3d n;} plane;};
 #define unit_get_camera_position(i,p) (*(p)=objects[i].object.position)
 #define bots_vehicle_can_flip(i) can_flip
 #define bots_vehicle_flip_reserved(b,i) reserved
-#define magnitude_squared3d(v) 0
+
 #define bots_vip_floor(a,b) ((*(b)=*(a)),1)
 #define bots_objective_route(h,a,b) ((*(b)=*(a)),reachable)
 #define bots_objective_cover(h,i,g) ((*(g)=(real_point3d){4,2,0}),1)
@@ -430,6 +442,7 @@ int main(void){
     players[1].team_index=0;players[1].unit_index=1;
     objects[1].object.parent_object_index=3;
     objects[3].object.up.k=1;
+    objects[3].unit.driver_object_index=NONE;
     tick.unit=objects; tick.action=&input;
     reserved=1;assert(!bots_radio_order(0,0,1,RADIO_GUN));reserved=0;
     available=3;assert(!bots_radio_order(0,0,1,RADIO_GUN));available=7;
@@ -461,6 +474,7 @@ int main(void){
     assert(radio_movement(bot,&tick)==2 && bot->vehicle_seat_index==0);
     objects[0].object.parent_object_index=3;
     objects[0].unit.parent_seat_index=0;
+    objects[3].unit.driver_object_index=0;
     assert(!radio_movement(bot,&tick));
     assert(bots_radio_order(0,0,1,RADIO_STOP));
     assert(radio_movement(bot,&tick)==1);

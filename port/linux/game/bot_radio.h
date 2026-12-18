@@ -1,6 +1,7 @@
 /* Included by network_voice.c on the Android host. Use the ordinary voice
  * downlink and mixer for each answer. No new packet or guest-side command. */
 #include "bots.h"
+#include "interface/hud_messaging.h"
 #include "radio_codes.h"
 #include "vip.h"
 #include "../../third_party/opus/include/opus.h"
@@ -176,7 +177,52 @@ static void radio_reply(int slot,int clip,unsigned long now)
     radio.speaker=bots_first_machine()+slot;
     radio.offset=0;
     radio.next=now;
-    radio.cooldown=now+1400;
+    /* Reserve the floor for the actual clip plus a short echo tail.
+     * A fixed long lockout used to swallow the next teammate's name. */
+    radio.cooldown=now+220;
+}
+
+/* Local to the person hosting. Never expose another player's orders. */
+static void radio_notice(wchar_t const *message)
+{
+    if (radio.machine==network_game_client_get_local_machine_index())
+        hud_print_message(0,message);
+}
+
+static void radio_confirm(long index,wchar_t const *suffix)
+{
+    struct player_datum *p=player_try_and_get(index);
+    wchar_t line[64];
+    int i=0;
+    if (!p || !p->name[0]) return;
+    for (;i<11 && p->name[i];i++) line[i]=p->name[i];
+    while (i<63 && *suffix) line[i++]=*suffix++;
+    line[i]=0;
+    radio_notice(line);
+}
+
+static void radio_explain(int problem)
+{
+    switch (problem) {
+    case RADIO_OTHER_LEADER: radio_notice(L"Already in another squad"); break;
+    case RADIO_OTHER_ORDER: radio_notice(L"Taking orders from another player"); break;
+    case RADIO_DUTY: radio_notice(L"Objective duty blocks this order"); break;
+    case RADIO_SEATED: radio_notice(L"Already aboard. Order a dismount first"); break;
+    case RADIO_NO_HOG: radio_notice(L"Move closer to a Warthog"); break;
+    case RADIO_DISABLED: radio_notice(L"Bot seats or driving disabled"); break;
+    case RADIO_OCCUPIED: radio_notice(L"Driver seat occupied"); break;
+    case RADIO_DISTANCE: radio_notice(L"Too far from the Warthog"); break;
+    case RADIO_RESERVED: radio_notice(L"Another bot has claimed that seat"); break;
+    case RADIO_DRIVER_LIMIT: radio_notice(L"Bot driver limit reached"); break;
+    case RADIO_FLIPPED: radio_notice(L"Flip the Warthog first"); break;
+    case RADIO_SEAT_BLOCKED: radio_notice(L"Seat blocked or unavailable"); break;
+    case RADIO_NO_MARK: radio_notice(L"Aim at nearby ground and hold aim"); break;
+    case RADIO_NO_ROUTE: radio_notice(L"No route to that spot"); break;
+    case RADIO_WRONG_DRIVER: radio_notice(L"Give that order to the driver"); break;
+    case RADIO_BOARDING: radio_notice(L"Wait for the driver to board"); break;
+    case RADIO_MOVING: radio_notice(L"Stop before switching seats"); break;
+    default: radio_notice(L"Order heard but unavailable"); break;
+    }
 }
 
 static int radio_squad_line(int request)
@@ -197,7 +243,8 @@ static int radio_squad_line(int request)
 static void radio_squad_answer(int request,unsigned long now)
 {
     int slot,first=-1,speaker=-1,members=0,accepted=0,phrase;
-    long index,machine;
+    long index,machine,indices[BOTS_MAXIMUM];
+    int slots[BOTS_MAXIMUM],ranks[BOTS_MAXIMUM],count=0,i,rank,problem=0;
     if (!radio_group_command(request)) return;
     for (slot=0;slot<BOTS_MAXIMUM;slot++) {
         machine=bots_first_machine()+slot;
@@ -207,14 +254,46 @@ static void radio_squad_answer(int request,unsigned long now)
         radio.speaker_unit=radio.lives[slot];
         if (!radio_current(machine,&index) || voice_machine_muted_for_everyone(machine)) continue;
         if (first<0) first=slot;
+        if (request==10) {
+            rank=bots_radio_driver_rank(slot,radio.caller);
+            if (rank<0) continue;
+            for (i=count;i>0 && ranks[i-1]>rank;i--) {
+                ranks[i]=ranks[i-1];
+                slots[i]=slots[i-1];
+                indices[i]=indices[i-1];
+            }
+            ranks[i]=rank;
+            slots[i]=slot;
+            indices[i]=index;
+            count++;
+            continue;
+        }
         if (request==1 || request==RADIO_DISBAND ||
             bots_radio_group_order(slot,index,radio.caller,(short)request,members)) {
             if (speaker<0) speaker=slot;
             accepted++;
         }
+        if (!accepted && !problem) problem=bots_radio_problem(slot);
         members++;
     }
-    if (first<0) return;
+    if (first<0) {
+        radio_notice(L"No squad members in radio contact");
+        return;
+    }
+    if (request==10) {
+        members=1;
+        if (!count) problem=RADIO_NO_HOG;
+        for (i=0;i<count;i++) {
+            if (bots_radio_group_order(slots[i],indices[i],radio.caller,10,0)) {
+                speaker=slots[i];
+                radio_confirm(indices[i],L" assigned to drive");
+                accepted=1;
+                break;
+            }
+            if (!problem) problem=bots_radio_problem(slots[i]);
+        }
+    }
+    if (!accepted) radio_explain(problem);
     if (request==RADIO_DISBAND) bots_radio_disband(radio.caller);
     if (speaker<0) speaker=first;
     phrase=!accepted ? 15 : accepted<members ? RADIO_LINE_PARTIAL : radio_squad_line(request);
@@ -248,6 +327,11 @@ static void radio_answer(int response,unsigned long now)
     if (request>=RADIO_JOIN)
         phrase=bots_radio_assignment(slot,index,radio.caller,(short)request);
     else if (request>=4) phrase=bots_radio_order(slot,index,radio.caller,(short)request)? (request<7 ? request+8 : request+11) : 15;
+    if (phrase==15) radio_explain(bots_radio_problem(slot));
+    else if (phrase==RADIO_LINE_JOIN) radio_confirm(index,L" is in your squad");
+    else if (phrase==RADIO_LINE_LEAVE) radio_confirm(index,L" left your squad");
+    else if (request==10) radio_confirm(index,L" assigned to drive");
+    else if (request==19) radio_confirm(index,L" moving to mark");
     clip=request==0 ? slot : 127+phrase*6+slot%6;
     radio_reply(slot,clip,now);
 }
@@ -278,7 +362,9 @@ static void radio_update(unsigned long now)
     }
     if (result && radio.pending) {
         radio.pending=FALSE;
-        if (result>1 && now-radio.human>=200) radio_answer(result,now);
+        if (result==RADIO_UNCLEAR && now-radio.human>=200)
+            radio_notice(L"Radio unclear. Repeat the name and order");
+        else if (result>1 && now-radio.human>=200) radio_answer(result,now);
     }
     if ((radio.used || radio.overflow) && (now-radio.last>=240 || radio.quiet>=20)) {
         if (!radio.overflow && radio.used>=2560 && host_android_radio(1,radio.used,radio.pcm,radio.roster)>0) {
@@ -299,6 +385,6 @@ static void radio_update(unsigned long now)
         radio.offset+=size;
         radio.next+=20;
         /* Never listen to the tail of our own reply via a hot speaker. */
-        if ((long)(radio.cooldown-now)<450) radio.cooldown=now+450;
+        if ((long)(radio.cooldown-now)<220) radio.cooldown=now+220;
     }
 }

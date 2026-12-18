@@ -289,7 +289,7 @@ struct bots_bot
 #ifdef HALO_ARM64_GUEST
     boolean squad_member;
     long squad_leader,squad_team;
-    short radio_order;
+    short radio_order, radio_problem;
     long radio_caller, radio_life, radio_until, radio_vehicle;
     short radio_seat;
     long quiet_until,low_until;
@@ -3871,6 +3871,9 @@ static void bots_bot_vehicle_action(struct bots_bot *bot, struct bots_tick *tick
 /* Host-only driving: authentic player_action inputs, not injected vehicle
  * motion. The engine owns all steering physics, collisions and replication.
  * Cap acceleration, distribute waypoints and back out when stuck. */
+#ifdef HALO_ARM64_GUEST
+static boolean radio_driving_to_mark(struct bots_bot *bot,long vehicle,long now);
+#endif
 static void bots_bot_driver_control(struct bots_bot *bot, long bot_index,
     struct bots_tick *tick, long vehicle_index, struct unit_datum *vehicle)
 {
@@ -3895,6 +3898,13 @@ static void bots_bot_driver_control(struct bots_bot *bot, long bot_index,
         platform_log("bots: bot %ld started ground vehicle %ld",
             bot_index + 1, vehicle_index);
     }
+#ifdef HALO_ARM64_GUEST
+    if (radio_driving_to_mark(bot,vehicle_index,now)) {
+        bot->goal_kind=_bots_goal_objective;
+        bot->goal_point=bot->radio_point;
+        objective=TRUE;
+    } else
+#endif
     if (bots_objectives_active())
         objective = bots_choose_objective_goal(bot, bot->player_index);
     if (!objective &&

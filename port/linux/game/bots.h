@@ -52,6 +52,8 @@ tick, into the actions of the players by their index; nothing outside a
 local game */
 void bots_update_actions(struct player_action *actions);
 #ifdef HALO_ARM64_GUEST
+int bots_radio_problem(long slot);
+int bots_radio_driver_rank(long slot,long caller);
 boolean bots_radio_member(long slot,long index,long caller);
 int bots_radio_assignment(long slot,long index,long caller,short request);
 void bots_radio_disband(long caller);

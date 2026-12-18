@@ -91,10 +91,37 @@ static int radio_result(const char *json,const unsigned char *roster)
     p=json;
     while((p=strstr(p,"\"conf\""))!=NULL) {
         if(!(p=strchr(p,':')) || sscanf(++p,"%lf",&confidence)!=1) return 0;
-        if(!(confidence>=(code%RADIO_STRIDE>=4 ? .78 : .50))) return 0;
+        if(!(confidence>=(code%RADIO_STRIDE>=4 ? .78 : .50)))
+            return code%RADIO_STRIDE>=4 ? RADIO_UNCLEAR : 0;
         words++;
     }
     return words ? code : 0;
+}
+
+/* A clipped suffix changes "drive there" into "drive". If substantial
+ * speech continues after the final word, ask again instead of acting on
+ * a prefix. Use a relative threshold and ignore short decoder tails. */
+static int radio_complete(const char *json,const unsigned char *roster,const short *pcm,int n)
+{
+    const char *p=json;
+    double end=0;
+    int code=radio_result(json,roster),i,j,peak=0,loud=0;
+    if(code<RADIO_STRIDE || code%RADIO_STRIDE<4) return code;
+    while((p=strstr(p,"\"end\""))!=NULL) {
+        if(!(p=strchr(p,':')) || sscanf(++p,"%lf",&end)!=1) return RADIO_UNCLEAR;
+    }
+    if(!(end>0 && end<=4.5)) return RADIO_UNCLEAR;
+    for(i=0;i+320<=n;i+=320) {
+        int level=0;
+        for(j=0;j<320;j++) level+=abs((int)pcm[i+j]);
+        level/=320;
+        if(i<(int)(end*16000)+1920) {
+            if(level>peak) peak=level;
+        } else if(level>260 && level>peak/5) {
+            if(++loud>=4) return RADIO_UNCLEAR;
+        } else loud=0;
+    }
+    return code;
 }
 
 static void *model;
@@ -133,7 +160,7 @@ static int recognize(const unsigned char *roster,short *pcm,int n)
     if(!rec) return 0;
     words(rec,1);
     if(accept(rec,pcm,n)>=0 && accept(rec,silence,4800)>=0)
-        result=radio_result(final_result(rec),roster);
+        result=radio_complete(final_result(rec),roster,pcm,n);
     destroy(rec);
     return result;
 }

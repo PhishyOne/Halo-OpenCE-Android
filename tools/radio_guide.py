@@ -28,7 +28,7 @@ HINTS = {
     7: 'Board a stopped Warthog. Gun first, passenger second. Leaves you the wheel. Extra members stay on foot.',
     8: 'Take the turret only. Wait for the bot to climb aboard before driving.',
     9: 'Take the passenger seat only.',
-    10: 'Take the wheel if bot driving is enabled and a driver slot is free.',
+    10: 'Use a name or say “Squad, drive” near a Warthog. One member takes the wheel. A driver already seated resumes driving.',
     11: 'Dismount and avoid automatic reboarding for 12 seconds.',
     12: 'Driver lets the vehicle coast to a stop. Lasts up to 30 seconds.',
     13: 'Driver resumes normal driving.',
@@ -37,7 +37,7 @@ HINTS = {
     16: 'Move ahead and left relative to your aim.',
     17: 'Move ahead and right relative to your aim.',
     18: 'Move four units behind you.',
-    19: 'Aim at reachable ground nearby. Keep aiming until you hear the answer.',
+    19: 'Aim at reachable ground and hold aim for the reply. On foot the bot moves to the mark. A Warthog driver steers toward it. Use “come here” to regroup on foot instead.',
     20: 'Seek shelter from an enemy spotted in the last five seconds.',
     21: 'Crouch for up to 10 seconds. You can still order movement.',
     22: 'End the crouch order.',
@@ -51,8 +51,8 @@ HINTS = {
     30: 'Stay here and face the direction you are looking.',
     31: 'Follow the friendly VIP for up to 15 seconds in a VIP match.',
 }
-GROUP = {1, 4, 5, 6, 7, *range(11, 26), *range(27, 32), 35, 36, 37}
-PREFERRED = {36:'defend this position', 5:'hold position', 10:'take the wheel', 12:'stop', 14:'regroup',
+GROUP = {1, 4, 5, 6, 7, 10, *range(11, 26), *range(27, 32), 35, 36, 37}
+PREFERRED = {32:'join my squad', 19:'go here', 36:'defend this position', 5:'hold position', 10:'take the wheel', 12:'stop', 14:'regroup',
              21:'get down', 24:'weapons free', 26:'flip it', 29:'watch my six'}
 
 
@@ -64,11 +64,11 @@ def render():
     groups = {i: [] for i in HINTS}
     for phrase, number in phrases:
         groups[int(number) if number.isdigit() else named[number]].append(phrase)
-    assert len(phrases) == len(set(p for p, _ in phrases)) == 333
+    assert len(phrases) == len(set(p for p, _ in phrases)) == 360
     assert sorted(sum(SECTIONS.values(), [])) == sorted(HINTS)
     print("""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Halo | Bot radio v124</title>
+<title>Halo | Bot radio v128</title>
 <style>
 *{box-sizing:border-box}body{background:#0a141b;color:#edf5f8;margin:0 auto;padding:22px 16px 60px;
 max-width:660px;font:16px/1.45 system-ui,sans-serif}small,h2,output{font:700 13px monospace;color:#80ece3;
@@ -82,11 +82,11 @@ details p{font-size:15px}details div{color:#ffd08e;font-size:15px;padding-bottom
 em{display:block;font:500 13px system-ui;color:#80ece3;padding:4px 0 0 18px}
 aside{border-left:3px solid #80ece3;padding:3px 12px;background:#132630}
 aside p{margin:7px 0}select{max-width:40%}nav{z-index:1}
-</style><body><small>Halo &nbsp; / &nbsp; Android v124</small><h1>Bot radio</h1>
+</style><body><small>Halo &nbsp; / &nbsp; Android v128</small><h1>Bot radio</h1>
 <aside><p><strong>“Jenkins, join my squad.”</strong> Wait for his reply.
 Then say <strong>“Johnson, join my squad.”</strong></p>
 <p><strong>“Squad, form up.”</strong> Both follow. One answers.</p>
-<p>Try “Squad, spread out”, “Squad, hold fire”, then “Squad, engage”. Pause for each reply.</p></aside>
+<p>“Squad, drive” picks one driver. After boarding, aim and say “Jenkins, go here” using the driver’s name.</p></aside>
 <p>Tap a call for details and other ways to say it. Use a living teammate’s scoreboard name in place of Jenkins.</p>
 <details><summary>Host setup and tips</summary>
 <p>Tell the team you’re using offline recognition. Enable Tools → Bot Radio → Listen for bot names when hosting.
@@ -97,7 +97,7 @@ Play a team match with bots and voice chat. Use push-to-talk or Open Mic.</p>
 <select aria-label="Category"><option value="">All calls</option>""")
     for section in SECTIONS:
         print(f'<option>{section}</option>')
-    print('</select></nav><output>37 calls · 333 phrases</output>')
+    print('</select></nav><output>37 calls · 360 phrases</output>')
     print('<p><label><input id="group" type="checkbox"> Show only orders you can give the squad</label></p>')
     for section, ids in SECTIONS.items():
         print(f'<section><h2>{section}</h2>')
@@ -135,7 +135,7 @@ function filter(){
   section.hidden = !matches;
   count += matches;
  }
- document.querySelector('output').textContent = count===37 ? '37 calls · 333 phrases' :
+ document.querySelector('output').textContent = count===37 ? '37 calls · 360 phrases' :
    count===0 ? 'No matches. Try All calls or clear the filters.' : count + (count===1?' call':' calls');
 }
 field.oninput=menu.onchange=document.querySelector('#group').onchange=filter;

@@ -1,5 +1,18 @@
 /* Included from bots.c. The role is fixed when the host accepts the call.
  * Never substitute a different hog or seat if a teammate gets there first. */
+#include "radio_codes.h"
+
+int bots_radio_problem(long slot)
+{
+    return slot>=0 && slot<BOTS_MAXIMUM ? bots_globals.bots[slot].radio_problem : 0;
+}
+
+static boolean radio_decline(struct bots_bot *bot,short reason)
+{
+    bot->radio_problem=reason;
+    return FALSE;
+}
+
 enum { RADIO_BOARD=7, RADIO_GUN, RADIO_PASSENGER, RADIO_DRIVE, RADIO_EXIT,
        RADIO_STOP, RADIO_ROLL, RADIO_RALLY, RADIO_ADVANCE };
 
@@ -24,7 +37,7 @@ static long radio_nearby_hog(struct player_datum *leader)
 {
     struct object_iterator it;
     struct unit_datum *u=unit_get(leader->unit_index);
-    real closest=6.0f;
+    real closest=10.0f;
     long target=u->object.parent_object_index;
     if (target!=NONE) return target;
     object_iterator_new(&it,_object_mask_vehicle,0);
@@ -38,6 +51,26 @@ static long radio_nearby_hog(struct player_datum *leader)
     return target;
 }
 
+/* Prefer the current driver, then a nearby member on foot, then a
+ * passenger. A group request must never redirect a different vehicle. */
+int bots_radio_driver_rank(long slot,long caller)
+{
+    struct bots_bot *bot;
+    struct player_datum *leader=player_try_and_get(caller);
+    struct unit_datum *u,*v;
+    long target;
+    if (!leader || leader->unit_index==NONE || slot<0 || slot>=BOTS_MAXIMUM) return -1;
+    bot=&bots_globals.bots[slot];
+    if (bot->unit_index==NONE) return -1;
+    target=radio_nearby_hog(leader);
+    if (!(v=radio_hog(target))) return -1;
+    u=unit_get(bot->unit_index);
+    if (v->unit.driver_object_index==bot->unit_index) return 0;
+    if (u->object.parent_object_index!=NONE)
+        return u->object.parent_object_index==target ? 10000 : -1;
+    return 1+(int)(bots_distance3d(&u->object.position,&v->object.position)*10.f);
+}
+
 static boolean radio_pick_crew(struct bots_bot *bot,struct player_datum *leader,short order)
 {
     struct unit_datum *u=unit_get(bot->unit_index),*v;
@@ -45,14 +78,26 @@ static boolean radio_pick_crew(struct bots_bot *bot,struct player_datum *leader,
     long target=parent!=NONE ? parent : radio_nearby_hog(leader);
     short i,best=NONE;
     struct unit_definition *def;
-    if (!config_boolean("bots.vehicle_seats") || !(v=radio_hog(target))) return FALSE;
+    if (!config_boolean("bots.vehicle_seats") ||
+        (order==RADIO_DRIVE && !config_boolean("bots.vehicle_driving")))
+        return radio_decline(bot,RADIO_DISABLED);
+    if (!(v=radio_hog(target))) return radio_decline(bot,RADIO_NO_HOG);
+    if (order==RADIO_DRIVE && v->unit.driver_object_index!=NONE)
+        return radio_decline(bot,RADIO_OCCUPIED);
     if (order>=RADIO_EXIT) {
         if (parent==NONE || (order!=RADIO_EXIT &&
             (v->unit.driver_object_index!=bot->unit_index || !config_boolean("bots.vehicle_driving"))))
             return FALSE;
     } else {
-        if (v->object.up.k<.4f || bots_distance3d(&u->object.position,&v->object.position)>32.f)
-            return FALSE;
+        if (v->object.up.k<.4f) return radio_decline(bot,RADIO_FLIPPED);
+        if (bots_distance3d(&u->object.position,&v->object.position)>48.f)
+            return radio_decline(bot,RADIO_DISTANCE);
+        if (parent!=NONE && magnitude_squared3d(&v->object.translational_velocity)>=.0004f)
+            return radio_decline(bot,RADIO_MOVING);
+        if (order==RADIO_DRIVE && bots_vehicle_driver_claimed(bot,target))
+            return radio_decline(bot,RADIO_RESERVED);
+        if (order==RADIO_DRIVE && bots_vehicle_driver_limit_reached(bot))
+            return radio_decline(bot,RADIO_DRIVER_LIMIT);
         if (parent!=NONE && (order==RADIO_BOARD || order==radio_role(target,u->unit.parent_seat_index)))
             return FALSE;
         def=unit_definition_get(v->definition_index);
@@ -61,15 +106,16 @@ static boolean radio_pick_crew(struct bots_bot *bot,struct player_datum *leader,
             real_point3d entrance,ground;
             boolean gunner;
             if (order==RADIO_BOARD ? role==RADIO_DRIVE : role!=order) continue;
-            if (radio_reserved(bot,target,i) ||
-                !bots_seat_available(bot->unit_index,target,i,&entrance,&gunner,TRUE) ||
+            if (radio_reserved(bot,target,i)) {
+                if (order!=RADIO_BOARD) return radio_decline(bot,RADIO_RESERVED);
+                continue;
+            }
+            if (!bots_seat_available(bot->unit_index,target,i,&entrance,&gunner,TRUE) ||
                 bots_surface_below(&entrance,&ground)==NONE) continue;
-            if (role==RADIO_DRIVE && (bots_vehicle_driver_claimed(bot,target) ||
-                    bots_vehicle_driver_limit_reached(bot))) continue;
             best=i;
             if (role==RADIO_GUN) break;
         }
-        if (best==NONE) return FALSE;
+        if (best==NONE) return radio_decline(bot,RADIO_SEAT_BLOCKED);
     }
     bot->radio_vehicle=target;
     bot->radio_seat=best;
@@ -113,7 +159,7 @@ static int radio_crew_tick(struct bots_bot *bot,struct bots_tick *tick)
         }
         return 1;
     }
-    if (bots_distance3d(&tick->position,&v->object.position)>36.f) return 0;
+    if (bots_distance3d(&tick->position,&v->object.position)>52.f) return 0;
     surface=bots_surface_below(&entrance,&ground);
     if (surface==NONE) return 0;
     bot->vehicle_index=target;

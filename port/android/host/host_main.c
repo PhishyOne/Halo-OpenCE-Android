@@ -433,8 +433,10 @@ static void *game_main(void *launch_options)
 		environment_set(&environment, "HALO_BOTS", offline_bots[0]);
 		environment_set(&environment, "HALO_BOT_SKILL", offline_bots[1]);
 		environment_set(&environment, "HALO_BOT_TEAMS", offline_bots[2]);
-        if (offline_bots[3])
+        if (offline_bots[3]) {
             environment_set(&environment, "HALO_BOT_VEHICLE_SEATS", offline_bots[3]);
+            environment_set(&environment, "HALO_BOT_DRIVING", offline_bots[3]);
+        }
         if (launcher_match_map && launcher_match_mode)
         {
             environment_set(&environment, "HALO_LAUNCHER_MATCH_MAP", launcher_match_map);
